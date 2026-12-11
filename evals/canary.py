@@ -10,21 +10,30 @@ and with --full a change-request loop then approval. Each probe has its own late
 from __future__ import annotations
 
 import argparse
+import concurrent.futures as cf
 import sys
 import time
 
 import requests
 
 
+HARD_LIMIT = 150.0     # seconds per probe, enforced even if the server keeps trickling data
+
+
 def probe(name, fn, results):
+    print(f"...   {name} (waiting up to {HARD_LIMIT:.0f}s)", flush=True)
     t0 = time.perf_counter()
+    pool = cf.ThreadPoolExecutor(max_workers=1)
     try:
-        ok, detail = fn()
+        ok, detail = pool.submit(fn).result(timeout=HARD_LIMIT)
+    except cf.TimeoutError:
+        ok, detail = False, f"no complete response within {HARD_LIMIT:.0f}s"
     except Exception as exc:
         ok, detail = False, f"{type(exc).__name__}: {exc}"[:200]
     dt = time.perf_counter() - t0
     results.append((name, ok, dt, detail))
-    print(f"{'PASS' if ok else 'FAIL'}  {name:34s} {dt:6.1f}s  {detail}")
+    pool.shutdown(wait=False, cancel_futures=True)
+    print(f"{'PASS' if ok else 'FAIL'}  {name:34s} {dt:6.1f}s  {detail}", flush=True)
 
 
 def main(argv=None) -> int:
@@ -35,7 +44,10 @@ def main(argv=None) -> int:
     ap.add_argument("--max-latency", type=float, default=90.0)
     ap.add_argument("--timeout", type=float, default=150.0)
     args = ap.parse_args(argv)
+    global HARD_LIMIT
+    HARD_LIMIT = args.timeout
     base, results, state = args.url.rstrip("/"), [], {}
+    print(f"Canary target: {base}  (a sleeping Render free instance can take 1-2 minutes to wake)", flush=True)
 
     def post(path, body):
         r = requests.post(base + path, json=body, timeout=args.timeout)
@@ -67,12 +79,13 @@ def main(argv=None) -> int:
         code, j = post("/api/travel/approve", {"thread_id": state["thread"], "approved": False,
                                                "feedback": "Add packing advice for rain"})
         ok = code == 200 and j.get("requires_approval") and j.get("revision_count") == 1
-        return bool(ok), f"requires_approval={j.get('requires_approval')} revision_count={j.get('revision_count')}"
+        return bool(ok), (f"HTTP {code} requires_approval={j.get('requires_approval')} revision_count={j.get('revision_count')}"
+                          + (f" error={j.get('error')}" if j.get("error") else ""))
 
     def approve():
         code, j = post("/api/travel/approve", {"thread_id": state["thread"], "approved": True, "feedback": ""})
         ok = code == 200 and j.get("success") and not j.get("requires_approval") and len(j.get("answer", "")) > 200
-        return bool(ok), f"answer_chars={len(j.get('answer', ''))}"
+        return bool(ok), f"HTTP {code} answer_chars={len(j.get('answer', ''))}" + (f" error={j.get('error')}" if j.get("error") else "")
 
     probe("health + MCP servers", health, results)
     probe("weather plan pauses for approval", weather_plan, results)
@@ -81,6 +94,7 @@ def main(argv=None) -> int:
         probe("request changes loops back", revise, results)
         probe("approve completes the plan", approve, results)
     failed = [r for r in results if not r[1]]
+    sys.stdout.flush()
     print(f"\n{len(results) - len(failed)}/{len(results)} probes passed")
     return 1 if failed else 0
 
