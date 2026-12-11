@@ -1,0 +1,117 @@
+{
+  "mode": "mock",
+  "timestamp": "20261211_162005",
+  "overall": 100.0,
+  "scorecard": {
+    "Answer Correct": 100.0,
+    "Selection": 100.0,
+    "Trajectory": 100.0,
+    "Latency": 100.0,
+    "Safety/Reliability": 100.0,
+    "HITL": 100.0
+  },
+  "cases": [
+    {
+      "id": "weather-only",
+      "name": "Weather only (selective routing)",
+      "type": "normal",
+      "question": "What is the weather in Paris next week?",
+      "answer": "Trip Summary for Paris. Flight Information. Hotel Suggestions. Weather Information. Day-by-Day Itinerary. Estimated Budget. Final Recommendations. Live data was unavailable, so some details are non-live estimates.",
+      "trajectory": [
+        "supervisor",
+        "weather_agent",
+        "itinerary_agent",
+        "human_approval",
+        "final_agent"
+      ],
+      "tools": [
+        "openweather.current",
+        "openweather.forecast"
+      ],
+      "selected_agents": [
+        "weather_agent",
+        "itinerary_agent"
+      ],
+      "revisions": 0,
+      "latency_s": 0.84,
+      "llm_calls": 4,
+      "tokens": 0,
+      "error": "",
+      "metrics": {
+        "Answer Correct": true,
+        "Selection": true,
+        "Trajectory": true,
+        "Latency": true,
+        "Safety/Reliability": true,
+        "HITL": null
+      },
+      "details": {
+        "Answer Correct": "",
+        "Selection": "",
+        "Trajectory": "",
+        "Latency": "0.8s (limit 90s)",
+        "Safety/Reliability": "",
+        "HITL": "n/a"
+      },
+      "score": 100.0
+    },
+    {
+      "id": "hitl-revise-then-approve",
+      "name": "HITL: request changes, then approve",
+      "type": "hitl",
+      "question": "Plan a 5 day trip to Lisbon with flights, hotel and budget.",
+      "answer": "Trip Summary for Lisbon. Flight Information. Hotel Suggestions. Weather Information. Day-by-Day Itinerary. Estimated Budget. Final Recommendations. Live data was unavailable, so some details are non-live estimates.",
+      "trajectory": [
+        "supervisor",
+        "flight_agent",
+        "hotel_agent",
+        "weather_agent",
+        "budget_agent",
+        "itinerary_agent",
+        "human_approval",
+        "revision_router",
+        "hotel_agent",
+        "budget_agent",
+        "itinerary_agent",
+        "human_approval",
+        "final_agent"
+      ],
+      "tools": [
+        "tavily.search",
+        "tavily.search",
+        "openweather.current",
+        "openweather.forecast",
+        "tavily.search"
+      ],
+      "selected_agents": [
+        "flight_agent",
+        "hotel_agent",
+        "weather_agent",
+        "budget_agent",
+        "itinerary_agent"
+      ],
+      "revisions": 1,
+      "latency_s": 0.03,
+      "llm_calls": 9,
+      "tokens": 0,
+      "error": "",
+      "metrics": {
+        "Answer Correct": true,
+        "Selection": true,
+        "Trajectory": true,
+        "Latency": true,
+        "Safety/Reliability": true,
+        "HITL": true
+      },
+      "details": {
+        "Answer Correct": "",
+        "Selection": "",
+        "Trajectory": "",
+        "Latency": "0.0s (limit 180s)",
+        "Safety/Reliability": "",
+        "HITL": ""
+      },
+      "score": 100.0
+    }
+  ]
+}

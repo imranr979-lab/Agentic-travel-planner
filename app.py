@@ -1,5 +1,6 @@
 from pathlib import Path
 import logging
+import os
 import traceback
 
 import uvicorn
@@ -9,8 +10,14 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
 
+import backend
 from backend import resume_travel_agent, run_travel_agent
+from evals.online import STORE, instrument, summarize
 from mcp_client import mcp_status
+
+# Online evaluation: trace every request (node path, MCP calls, latency, errors). Disable with EVAL_STORE=off.
+instrument(backend)
+from backend import resume_travel_agent, run_travel_agent  # noqa: E402  (must come after instrument())
 
 log = logging.getLogger("travel_planner.api")
 BASE_DIR = Path(__file__).resolve().parent
@@ -90,6 +97,15 @@ def approve_travel_plan(request_data: ApprovalRequest):
 @app.get("/health")
 async def health_check():
     return {"status": "ok", "message": "Travel Planning API is running", "mcp_servers": mcp_status()}
+
+
+@app.get("/api/metrics")
+def metrics(request: Request, hours: float = 24):
+    """Online evaluation summary (latency, errors, MCP failures, HITL feedback, alerts)."""
+    token = os.getenv("METRICS_TOKEN")
+    if token and request.headers.get("x-metrics-token") != token:
+        return _error(401, "Invalid or missing X-Metrics-Token header.")
+    return summarize(STORE.load(min(max(hours, 0.1), 24 * 30)))
 
 
 @app.get("/favicon.ico")
