@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Travel Planner AI is a supervisor-driven multi-agent travel planner built with LangGraph. Input guardrails, dynamic agent selection, budget analysis and human approval.">
+  <meta name="theme-color" content="#f6f8fd">
+  <title>Travel Planner AI | Supervisor-Driven Multi-Agent Travel Planner</title>
+  <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}?v=3">
+</head>
+<body>
+  <a class="skip" href="#planner">Skip to planner</a>
+  <div class="bg" aria-hidden="true"><span class="blob b1"></span><span class="blob b2"></span><span class="blob b3"></span></div>
+
+  <header class="topbar">
+    <div class="container topbar-in">
+      <a class="logo" href="#top" aria-label="Travel Planner AI home"><span class="logo-mark">✈</span><span>Travel Planner <b>AI</b></span></a>
+      <nav class="nav" aria-label="Primary">
+        <a href="#planner">Planner</a>
+        <a href="#how">How it works</a>
+        <a href="#tech">Tech stack</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero container">
+      <p class="badge"><span aria-hidden="true">✈️</span> Supervisor-driven multi-agent planner with LangGraph</p>
+      <h1>Plan Your Perfect Trip <span class="grad">with AI</span></h1>
+      <p class="lead">A supervisor agent picks the right specialists for your request: flights, hotels, weather, budget and itinerary. You review the draft before the final plan is created.</p>
+    </section>
+
+    <section class="container" id="planner" aria-labelledby="planner-title">
+      <div class="card planner">
+        <div class="planner-head">
+          <div>
+            <h2 id="planner-title">Where do you want to go?</h2>
+            <p class="muted">Example: Plan a complete 7 days England trip from USA under 5K.</p>
+          </div>
+          <span class="status" id="status" role="status" aria-live="polite"><i class="dot"></i><span id="statusText">Checking…</span></span>
+        </div>
+
+        <form id="form" class="planner-form" novalidate>
+          <div class="field">
+            <label class="sr" for="prompt">Describe your trip</label>
+            <textarea id="prompt" name="prompt" rows="5" maxlength="1000"
+              placeholder="Plan a complete 7 days England trip including flights, hotels, weather and sightseeing under 5K…"></textarea>
+            <div class="field-foot">
+              <span class="hint">Tip: include origin, dates, days and budget. <kbd>Ctrl</kbd>+<kbd>Enter</kbd> to submit</span>
+              <span class="count" id="count">0 / 1000</span>
+            </div>
+          </div>
+          <button class="btn primary" id="submit" type="submit">
+            <span class="btn-label">Generate Plan</span>
+            <span class="spinner" aria-hidden="true"></span>
+          </button>
+        </form>
+
+        <div class="chips" role="group" aria-label="Quick examples">
+          <button type="button" class="chip" data-prompt="Plan a complete 7 days Japan trip from Washington DC including flights, hotels, weather and sightseeing under 5K.">Japan Trip</button>
+          <button type="button" class="chip" data-prompt="Plan a 4 day Dubai trip for next month including flights, hotels, weather and a day-wise itinerary.">Dubai Trip</button>
+          <button type="button" class="chip" data-prompt="Plan a 6 day Thailand trip with beaches and city sightseeing, including flights and hotels, under 5K.">Thailand Trip</button>
+          <button type="button" class="chip" data-prompt="Find the best flight options from Washington DC (IAD) to London next month, with fares and timings.">Flights Only</button>
+          <button type="button" class="chip" data-prompt="What is the weather like in Lisbon in March, and what should I pack?">Weather Only</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="container" id="result-wrap" aria-labelledby="result-title" hidden>
+      <div class="card result">
+        <div class="result-head">
+          <div>
+            <p class="eyebrow" id="result-eyebrow">Result</p>
+            <h2 id="result-title">Your AI Travel Plan</h2>
+          </div>
+          <div class="actions">
+            <button type="button" class="btn ghost" id="copy" disabled>Copy</button>
+            <button type="button" class="btn success" id="pdf" disabled>Download PDF</button>
+          </div>
+        </div>
+
+        <ol class="progress" id="progress" aria-label="Agent progress">
+          <li data-s="guardrail"><i></i>Guardrail</li>
+          <li data-s="supervisor"><i></i>Supervisor</li>
+          <li data-s="flight"><i></i>Flight</li>
+          <li data-s="hotel"><i></i>Hotel</li>
+          <li data-s="weather"><i></i>Weather</li>
+          <li data-s="budget"><i></i>Budget</li>
+          <li data-s="itinerary"><i></i>Itinerary</li>
+          <li data-s="review"><i></i>Your review</li>
+          <li data-s="final"><i></i>Final response</li>
+        </ol>
+
+        <div id="error" class="alert" role="alert" hidden></div>
+        <div id="blocked" class="alert warn" role="alert" hidden>
+          <strong>Request blocked by the input guardrail</strong>
+          <p id="blockedReason"></p>
+        </div>
+
+        <section id="supervisor-panel" class="panel" hidden aria-labelledby="sup-title">
+          <div class="panel-head">
+            <div>
+              <p class="eyebrow">Supervisor agent</p>
+              <h3 id="sup-title">Execution plan</h3>
+            </div>
+            <span class="pill ok" id="guardrailBadge" title="Result of the input guardrail check">Guardrail passed</span>
+          </div>
+          <p class="reasoning" id="reasoning"></p>
+          <div class="agent-tags" id="agentTags"></div>
+          <dl class="constraints" id="constraints"></dl>
+        </section>
+
+        <section id="review-panel" class="panel review" hidden aria-labelledby="rev-title">
+          <h3 id="rev-title">Human review required</h3>
+          <p id="approvalText" class="muted">Review the draft itinerary below. Approve it to create the final polished plan, or request changes.</p>
+          <label for="feedback" class="sr">Feedback for the revision</label>
+          <textarea id="feedback" rows="3" maxlength="800" placeholder="Optional for approval, required for changes. Example: Add a day trip to Windsor and keep hotels under $200 per night."></textarea>
+          <div class="review-actions">
+            <button type="button" class="btn success" id="approve">Approve &amp; finalize</button>
+            <button type="button" class="btn warn-btn" id="revise">Request changes</button>
+          </div>
+        </section>
+
+        <div id="skeleton" class="skeleton" hidden aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
+        <article id="plan" class="plan" aria-live="polite"></article>
+      </div>
+    </section>
+
+    <section class="container" id="how" aria-labelledby="how-title">
+      <h2 class="section-title" id="how-title">How it works</h2>
+      <div class="steps">
+        <article class="step"><span class="step-ico green">🛡</span><h3>Input Guardrail</h3><p>Checks every request for relevance, safety and validity. Unrelated or harmful requests are stopped with a clear reason.</p></article>
+        <article class="step"><span class="step-ico violet">🧭</span><h3>Supervisor Agent</h3><p>Understands your intent, extracts trip constraints and selects only the agents your request needs.</p></article>
+        <article class="step"><span class="step-ico blue">✈</span><h3>Flight Agent</h3><p>Finds routes, airlines, typical fares and booking advice through the AviationStack and Tavily MCP tools.</p></article>
+        <article class="step"><span class="step-ico green">🏨</span><h3>Hotel Agent</h3><p>Compares hotels, pricing, amenities and neighborhoods using Tavily search.</p></article>
+        <article class="step"><span class="step-ico amber">⛅</span><h3>Weather Agent</h3><p>Gets the current weather and forecast from a custom MCP server and adds packing advice.</p></article>
+        <article class="step"><span class="step-ico blue">💰</span><h3>Budget Agent</h3><p>Estimates costs, flags budget risks and suggests savings.</p></article>
+        <article class="step"><span class="step-ico amber">🗺</span><h3>Itinerary Agent</h3><p>Builds a day-by-day draft with places, transport and activities.</p></article>
+        <article class="step"><span class="step-ico violet">✅</span><h3>Human Review &amp; Final Response</h3><p>You approve or request changes, then the final agent produces the polished travel plan.</p></article>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer" id="tech">
+    <div class="container">
+      <p>Built with FastAPI, LangGraph, MCP, Groq, PostgreSQL, Tavily, AviationStack and OpenWeather</p>
+    </div>
+  </footer>
+
+  <script src="{{ url_for('static', path='script.js') }}?v=3"></script>
+</body>
+</html>
