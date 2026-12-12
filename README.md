@@ -77,6 +77,8 @@ See [Evaluation](#evaluation-offline--online).
 
 ## Architecture
 
+![Travel Planner architecture with evaluation layer](Architecture/Travel_Planner_Architecture_with_Evaluation.png)
+
 ### Request flow
 ```mermaid
 flowchart TD
