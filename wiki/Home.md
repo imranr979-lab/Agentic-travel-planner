@@ -21,6 +21,8 @@ LangGraph, LangChain, FastAPI, MCP (`langchain-mcp-adapters`), Groq (`openai/gpt
 - Run it locally: [Getting Started](Getting-Started)
 - Understand the design: [Architecture](Architecture)
 - Set keys and options: [Configuration](Configuration)
+- Tools and data sources: [MCP Tools](MCP-Tools)
+- Call the backend: [API Reference](API-Reference)
 - Evaluation: [Evaluation](Evaluation)
 - Deploy: [Deployment on Render](Deployment-on-Render)
 - Something broke: [Troubleshooting](Troubleshooting)
