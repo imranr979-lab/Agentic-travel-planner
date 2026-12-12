@@ -2,7 +2,7 @@
 
 A production-style **supervisor-driven multi-agent travel planner**. A supervisor picks the specialist agents a request needs, MCP tools fetch live data, a human approves (or asks for changes) before the final plan is written, and an evaluation layer scores the whole system offline and online.
 
-![Architecture](https://raw.githubusercontent.com/imranr979-lab/Agentic-travel-planner/main/Architecture/Travel_Planner_Multi_Agent_Architecture_London.png)
+![Architecture](https://raw.githubusercontent.com/imranr979-lab/Agentic-travel-planner/main/Architecture/Travel_Planner_Architecture_with_Evaluation.png)
 
 ## What it does
 | Capability | How |
