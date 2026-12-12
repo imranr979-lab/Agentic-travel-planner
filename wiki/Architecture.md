@@ -1,5 +1,7 @@
 # Architecture
 
+![Travel Planner architecture with evaluation layer](https://raw.githubusercontent.com/imranr979-lab/Agentic-travel-planner/main/Architecture/Travel_Planner_Architecture_with_Evaluation.png)
+
 ## Request flow
 ```mermaid
 flowchart TD
