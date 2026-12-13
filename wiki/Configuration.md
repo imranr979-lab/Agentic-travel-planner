@@ -16,7 +16,9 @@ Set these in `.env` locally or in the Render environment. Only `GROQ_API_KEY` is
 | Variable | Default | Purpose |
 |---|---|---|
 | `CHECKPOINTER` | `postgres` | `memory` uses an in-memory saver (state lost on restart) |
-| `MAX_REVISIONS` | `3` | "Request changes" rounds before the plan is finalized |
+| `MAX_REVISIONS` | `3` | "Request changes" rounds allowed before the limit policy applies |
+| `REVISION_LIMIT_POLICY` | `escalate` | `escalate` or `finalize` (see [Architecture](Architecture)) |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | unset | Enables OpenTelemetry trace export |
 | `DB_POOL_MAX` | `5` | PostgreSQL pool size |
 | `LOG_LEVEL` | `INFO` | Logging level |
 

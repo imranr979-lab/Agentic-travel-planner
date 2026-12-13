@@ -1,0 +1,27 @@
+name: infra
+on:
+  pull_request:
+    paths: ["infra/**", "render.yaml", "docker-compose.observability.yml", ".github/workflows/infra.yml"]
+  workflow_dispatch:
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with: { terraform_version: "1.9.8" }
+      - name: terraform fmt (advisory)
+        run: terraform -chdir=infra/terraform/aws fmt -check -diff
+        continue-on-error: true
+      - name: terraform validate
+        run: |
+          terraform -chdir=infra/terraform/aws init -backend=false
+          terraform -chdir=infra/terraform/aws validate
+      - name: Prometheus rules and config
+        run: |
+          docker run --rm -v "$PWD/infra/observability:/c" --entrypoint promtool prom/prometheus:v2.55.1 check rules /c/alert-rules.yaml
+      - name: OpenTelemetry collector config
+        run: docker run --rm -v "$PWD/infra/observability/otel-collector.yaml:/c.yaml" otel/opentelemetry-collector-contrib:0.116.1 validate --config=/c.yaml
+      - name: Compose file parses
+        run: docker compose -f docker-compose.observability.yml config -q

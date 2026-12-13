@@ -1,0 +1,31 @@
+groups:
+  - name: travel-planner-slo
+    rules:
+      - alert: TravelErrorRateHigh
+        expr: sum(rate(travel_requests_total{outcome="error"}[5m])) / clamp_min(sum(rate(travel_requests_total[5m])), 1e-9) > 0.05
+        for: 10m
+        labels: {severity: page}
+        annotations: {summary: "Error rate above 5% for 10 minutes", runbook: "wiki/Troubleshooting"}
+      - alert: TravelLatencyP95High
+        expr: histogram_quantile(0.95, sum(rate(travel_request_seconds_bucket{kind="start"}[10m])) by (le)) > 90
+        for: 10m
+        labels: {severity: ticket}
+        annotations: {summary: "p95 plan-generation latency above 90s"}
+      - alert: ToolFailureRateHigh                # MCP servers (Tavily, weather, flights) failing
+        expr: sum(rate(travel_tool_calls_total{ok="false"}[15m])) / clamp_min(sum(rate(travel_tool_calls_total[15m])), 1e-9) > 0.20
+        for: 15m
+        labels: {severity: ticket}
+        annotations: {summary: "More than 20% of MCP tool calls failing"}
+      - alert: EscalationsRising                   # users hitting the revision limit: quality or UX problem
+        expr: increase(travel_escalations_total[1h]) >= 3
+        labels: {severity: ticket}
+        annotations: {summary: "3+ revision-limit escalations in an hour; review feedback and agent quality"}
+      - alert: TokenSpendSpike
+        expr: sum(rate(travel_llm_tokens_total[1h])) > 3 * sum(rate(travel_llm_tokens_total[1h] offset 1d))
+        for: 30m
+        labels: {severity: ticket}
+        annotations: {summary: "Token usage 3x the same hour yesterday (retry storm or prompt growth)"}
+      - alert: TravelTargetDown
+        expr: up{job="travel-planner"} == 0
+        for: 5m
+        labels: {severity: page}

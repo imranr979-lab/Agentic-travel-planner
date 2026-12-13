@@ -6,5 +6,7 @@
 - [MCP Tools](MCP-Tools)
 - [API Reference](API-Reference)
 - [Evaluation](Evaluation)
+- [Observability](Observability)
+- [Infrastructure as Code](Infrastructure-as-Code)
 - [Deployment on Render](Deployment-on-Render)
 - [Troubleshooting](Troubleshooting)

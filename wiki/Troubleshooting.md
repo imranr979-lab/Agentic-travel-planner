@@ -21,3 +21,6 @@ python check_db.py                         # database connectivity (if you keep 
 python -m evals.offline                    # does the graph still behave?
 curl http://127.0.0.1:8000/health          # which MCP servers are configured
 ```
+| Run ended with `escalated: true` | Revision limit reached with policy `escalate` | Expected: a human follows up. Raise `MAX_REVISIONS` or set `REVISION_LIMIT_POLICY=finalize` if you prefer the old behaviour |
+| `/metrics` returns 401 | `METRICS_TOKEN` is set | Send `X-Metrics-Token`; for Prometheus scrape privately or via a proxy that adds the header |
+| No traces in the collector | `OTEL_EXPORTER_OTLP_ENDPOINT` unset or collector unreachable | Set it (for example `http://otel-collector:4318`); check the collector logs |

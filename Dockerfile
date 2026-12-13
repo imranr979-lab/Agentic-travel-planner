@@ -27,5 +27,12 @@ COPY . .
 ENV PORT=8000
 EXPOSE 8000
 
+# Run as a non-root user
+RUN useradd --create-home --uid 10001 appuser && chown -R appuser /app
+USER appuser
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=40s \
+  CMD curl -fsS http://127.0.0.1:${PORT}/health || exit 1
+
 # Shell form so ${PORT} is expanded at runtime
 CMD uvicorn app:app --host 0.0.0.0 --port ${PORT}
