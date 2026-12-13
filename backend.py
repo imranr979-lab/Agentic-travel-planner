@@ -39,6 +39,10 @@ logging.getLogger("httpx").setLevel(logging.WARNING)
 logging.getLogger("httpcore").setLevel(logging.WARNING)
 
 MAX_REVISIONS = int(os.getenv("MAX_REVISIONS", "3"))   # how many "Request changes" rounds are allowed
+# What happens when the human is still unhappy after MAX_REVISIONS rounds:
+#   escalate (default) - stop, do NOT present an unapproved plan as final, hand the draft to a human specialist
+#   finalize           - legacy behaviour: the final agent applies the last feedback without another approval
+REVISION_LIMIT_POLICY = os.getenv("REVISION_LIMIT_POLICY", "escalate").strip().lower()
 
 
 # ------------------------------------------------------------------ helpers
@@ -100,6 +104,7 @@ class TravelState(TypedDict, total=False):
     approved: bool
     human_feedback: str
     final_response: str
+    escalated: bool
     llm_calls: int
 
 
@@ -481,6 +486,16 @@ User feedback: {feedback}
 
 
 # ---------------------------------------------------------------- final response
+def escalate_agent(state: TravelState):
+    """Revision limit reached without approval: never ship an unapproved plan as final. Hand off with the draft."""
+    n = state.get("revision_count", 0)
+    draft = state.get("itinerary", "")
+    text = (f"This plan was not finalized: you requested changes {n} times (limit {MAX_REVISIONS}) without approving it, "
+            "so it has been escalated to a human travel specialist who will contact you. "
+            f"Your last feedback was: {state.get('human_feedback') or 'n/a'}\n\nLatest draft (NOT approved):\n{draft}")
+    return {"final_response": text, "escalated": True, "messages": [AIMessage(content=text)]}
+
+
 def final_agent(state: TravelState):
     if state.get("approved", False):
         review_instruction = "The user approved the draft. Preserve its decisions while polishing it."
@@ -553,8 +568,8 @@ def _selected_agents(state: TravelState) -> list[str]:
 def route_after_approval(state: TravelState) -> str:
     if state.get("approved", False):
         return "final_agent"
-    if state.get("revision_count", 0) > MAX_REVISIONS:      # too many rounds: finalize with the feedback applied
-        return "final_agent"
+    if state.get("revision_count", 0) > MAX_REVISIONS:      # too many rounds: policy decides
+        return "escalate" if REVISION_LIMIT_POLICY == "escalate" else "final_agent"
     return "revision_router"
 
 
@@ -585,6 +600,7 @@ graph.add_node("budget_agent", budget_agent)
 graph.add_node("itinerary_agent", itinerary_agent)
 graph.add_node("human_approval", human_approval_agent)
 graph.add_node("revision_router", revision_router_agent)
+graph.add_node("escalate", escalate_agent)
 graph.add_node("final_agent", final_agent)
 
 graph.add_edge(START, "supervisor")
@@ -593,9 +609,11 @@ for _agent in AGENT_ORDER[:-1]:        # itinerary_agent has a fixed edge to hum
     graph.add_conditional_edges(_agent, route_after_agent(_agent), ROUTE_MAP)
 graph.add_edge("itinerary_agent", "human_approval")
 graph.add_conditional_edges("human_approval", route_after_approval,
-                            {"final_agent": "final_agent", "revision_router": "revision_router"})
+                            {"final_agent": "final_agent", "revision_router": "revision_router",
+                             "escalate": "escalate"})
 graph.add_conditional_edges("revision_router", route_from_supervisor, ROUTE_MAP)   # loop back to the relevant agents
 graph.add_edge("final_agent", END)
+graph.add_edge("escalate", END)
 graph.add_edge("guardrail_blocked", END)
 
 
@@ -681,6 +699,7 @@ def _serialize_result(result: dict[str, Any], thread_id: str, config: dict[str, 
         "selected_agents": result.get("selected_agents", []),
         "revision_count": result.get("revision_count", 0),
         "max_revisions": MAX_REVISIONS,
+        "escalated": bool(result.get("escalated", False)),
         "trip_constraints": result.get("trip_constraints", {}),
         "supervisor_reasoning": result.get("supervisor_reasoning", ""),
         "guardrail_allowed": result.get("guardrail_allowed", True),

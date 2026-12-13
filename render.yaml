@@ -1,0 +1,32 @@
+# Render Blueprint (infrastructure as code for the existing Render deployment).
+# Render Dashboard -> New -> Blueprint -> pick this repo. Secrets are sync:false (entered once in the dashboard, never committed).
+databases:
+  - name: travel-planner-db
+    plan: basic-256mb
+    postgresMajorVersion: "16"
+services:
+  - type: web
+    name: travel-planner
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    autoDeployTrigger: checksPass        # deploy only after the GitHub checks (offline eval gate) pass
+    plan: starter
+    envVars:
+      - {key: DATABASE_URL, fromDatabase: {name: travel-planner-db, property: connectionString}}
+      - {key: GROQ_API_KEY, sync: false}
+      - {key: TAVILY_API_KEY, sync: false}
+      - {key: OPENWEATHER_API_KEY, sync: false}
+      - {key: METRICS_TOKEN, sync: false}
+      - {key: MAX_REVISIONS, value: "3"}
+      - {key: REVISION_LIMIT_POLICY, value: escalate}
+      - {key: EVAL_STORE, value: postgres}
+      - {key: OTEL_EXPORTER_OTLP_ENDPOINT, sync: false}   # optional: your OTLP backend
+  - type: cron
+    name: travel-planner-canary
+    runtime: python
+    schedule: "17 11 * * *"
+    buildCommand: pip install requests
+    startCommand: python -m evals.canary --url "$APP_URL" --full
+    envVars:
+      - {key: APP_URL, sync: false}

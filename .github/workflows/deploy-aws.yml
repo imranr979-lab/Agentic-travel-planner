@@ -1,0 +1,45 @@
+name: deploy-aws
+# Manual, optional AWS deployment (Render stays the default). Needs: terraform applied once, repo variable AWS_DEPLOY_ROLE_ARN.
+on: { workflow_dispatch: {} }
+permissions: { id-token: write, contents: read }   # OIDC: no long-lived AWS keys in GitHub secrets
+
+jobs:
+  eval-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -r requirements.txt pytest
+      - run: python -m pytest tests -q && python -m evals.offline --mode mock --min-score 100
+  deploy:
+    needs: eval-gate
+    runs-on: ubuntu-latest
+    environment: production        # add required reviewers in repo settings: human approval before prod
+    env: { AWS_REGION: us-east-1, SERVICE: travel-planner }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with: { role-to-assume: "${{ vars.AWS_DEPLOY_ROLE_ARN }}", aws-region: us-east-1 }
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+      - name: Build and push (immutable tag = commit SHA)
+        run: |
+          IMAGE=${{ steps.ecr.outputs.registry }}/${SERVICE}:${GITHUB_SHA::12}
+          docker build -t "$IMAGE" . && docker push "$IMAGE"
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+      - name: Register new task definition revision and roll the service
+        run: |
+          aws ecs describe-task-definition --task-definition "$SERVICE" --query taskDefinition > td.json
+          python3 - <<'PY'
+          import json, os
+          td = json.load(open("td.json"))
+          for c in td["containerDefinitions"]:
+              if c["name"] == "app":
+                  c["image"] = os.environ["IMAGE"]
+          keep = ["family", "taskRoleArn", "executionRoleArn", "networkMode", "containerDefinitions", "requiresCompatibilities", "cpu", "memory"]
+          json.dump({k: td[k] for k in keep if k in td}, open("new-td.json", "w"))
+          PY
+          ARN=$(aws ecs register-task-definition --cli-input-json file://new-td.json --query taskDefinition.taskDefinitionArn --output text)
+          aws ecs update-service --cluster "$SERVICE" --service "$SERVICE" --task-definition "$ARN"
+          aws ecs wait services-stable --cluster "$SERVICE" --services "$SERVICE"   # circuit breaker rolls back on failure

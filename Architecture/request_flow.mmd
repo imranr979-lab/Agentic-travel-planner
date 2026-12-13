@@ -1,0 +1,15 @@
+flowchart TD
+    U[User request] --> S[Supervisor + input guardrail]
+    S -- blocked --> B[guardrail_blocked: reason returned, run ends]
+    S -- allowed --> F[flight_agent]
+    S --> H[hotel_agent]
+    S --> W[weather_agent]
+    S --> BU[budget_agent]
+    F & H & W & BU --> I[itinerary_agent]
+    I --> HA{{human_approval: interrupt}}
+    HA -- Approve --> FIN[final_agent]
+    HA -- Request changes, within limit --> R[revision_router]
+    R -- re-run only the needed agents --> I
+    HA -- Request changes, limit exceeded --> ESC[escalate: draft handed to a human specialist, NOT presented as final]
+    FIN --> OUT[Final travel plan]
+    ESC --> OUT2[Escalation notice + latest draft]

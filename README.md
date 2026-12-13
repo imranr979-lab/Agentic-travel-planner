@@ -6,6 +6,12 @@ A production-style **supervisor-driven multi-agent travel planner**. A superviso
 
 ![Architecture](Architecture/Travel_Planner_Architecture_with_Evaluation.png)
 
+**Platform architecture** (CI/CD, Render and AWS runtime, observability):
+
+![Platform architecture](Architecture/platform.png)
+
+Sources: [`Architecture/platform.mmd`](Architecture/platform.mmd) and [`Architecture/request_flow.mmd`](Architecture/request_flow.mmd).
+
 ## What it does
 | Capability | How |
 |---|---|
@@ -17,7 +23,7 @@ A production-style **supervisor-driven multi-agent travel planner**. A superviso
 | Evaluation | Offline dataset + online tracing, metrics, alerts and a live canary |
 
 ## Tech stack
-LangGraph, LangChain, FastAPI, MCP (`langchain-mcp-adapters`), Groq (`openai/gpt-oss-120b`), PostgreSQL, Tavily, OpenWeather, Docker, Render, GitHub Actions.
+LangGraph, LangChain, FastAPI, MCP (`langchain-mcp-adapters`), Groq (`openai/gpt-oss-120b`), PostgreSQL, Tavily, OpenWeather, Docker, Render, GitHub Actions, Prometheus, Grafana, OpenTelemetry, Terraform (AWS).
 
 ## Contents
 - [Getting Started](#getting-started)
@@ -26,6 +32,7 @@ LangGraph, LangChain, FastAPI, MCP (`langchain-mcp-adapters`), Groq (`openai/gpt
 - [MCP Tools](#mcp-tools)
 - [API Reference](#api-reference)
 - [Evaluation](#evaluation-offline--online)
+- [Observability](#observability-prometheus-grafana-opentelemetry) and [Infrastructure as code](#infrastructure-as-code)
 - [Deployment on Render](#deployment-on-render)
 - [Troubleshooting](#troubleshooting)
 
@@ -92,9 +99,11 @@ flowchart TD
     F & H & W & BU --> I[itinerary_agent]
     I --> HA{{human_approval: interrupt}}
     HA -- Approve --> FIN[final_agent]
-    HA -- Request changes --> R[revision_router]
+    HA -- Request changes, within limit --> R[revision_router]
     R -- re-run only the needed agents --> I
+    HA -- Request changes, limit exceeded --> ESC[escalate: draft handed to a human specialist, NOT presented as final]
     FIN --> OUT[Final travel plan]
+    ESC --> OUT2[Escalation notice + latest draft]
 ```
 Only the agents the supervisor selects run. `itinerary_agent` always runs. Agents execute in a fixed order (flight, hotel, weather, budget, itinerary).
 
@@ -119,7 +128,11 @@ Only the agents the supervisor selects run. `itinerary_agent` always runs. Agent
 1. The graph pauses at `human_approval` and the API returns `requires_approval: true` with the draft.
 2. **Approve** finishes through `final_agent`.
 3. **Request changes** increments `revision_count`, the `revision_router` selects the affected agents (for example hotel, budget, itinerary), the itinerary is revised using the feedback, and approval is requested again.
-4. After `MAX_REVISIONS` rounds (default 3) the next change request is applied by the final agent and the run completes.
+4. After `MAX_REVISIONS` rounds (default 3) the next change request is handled by `REVISION_LIMIT_POLICY`:
+   - `escalate` (default): the `escalate` node ends the run with a clear notice and the latest draft, marked **not approved**, and the response carries `escalated: true`. An unapproved plan is never presented as final.
+   - `finalize` (legacy): the final agent applies the last feedback without another approval.
+
+   Why escalate is the default: after repeated change requests the agent is clearly not meeting the user's need, and silently shipping an unreviewed plan removes the human control the approval step exists to provide. Escalation also produces a countable signal (`travel_escalations_total`) for quality review. If your product prefers "always give the user something", set `REVISION_LIMIT_POLICY=finalize` and treat it as a documented trade-off.
 
 ### Reliability design
 - **Fail-open guardrail and supervisor:** a temporary LLM or JSON problem does not block valid requests (the supervisor falls back to the full agent set).
@@ -145,7 +158,9 @@ Set these in `.env` locally or in the Render environment. Only `GROQ_API_KEY` is
 | Variable | Default | Purpose |
 |---|---|---|
 | `CHECKPOINTER` | `postgres` | `memory` uses an in-memory saver (state lost on restart) |
-| `MAX_REVISIONS` | `3` | "Request changes" rounds before the plan is finalized |
+| `MAX_REVISIONS` | `3` | "Request changes" rounds allowed before the limit policy applies |
+| `REVISION_LIMIT_POLICY` | `escalate` | `escalate` hands the unapproved draft to a human; `finalize` keeps the old behaviour |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | unset | Enables OpenTelemetry trace export (for example `http://otel-collector:4318`) |
 | `DB_POOL_MAX` | `5` | PostgreSQL pool size |
 | `LOG_LEVEL` | `INFO` | Logging level |
 
@@ -226,10 +241,13 @@ Resume after review.
 {"thread_id": "user_...", "approved": false, "feedback": "Use cheaper hotels under $100 per night"}
 ```
 - `approved: true`: finishes with the final plan (`requires_approval: false`).
-- `approved: false`: **feedback is required**. The relevant agents re-run and a revised draft is returned with `requires_approval: true` and an incremented `revision_count`.
+- `approved: false`: **feedback is required**. The relevant agents re-run and a revised draft is returned with `requires_approval: true` and an incremented `revision_count`. Past the limit the response has `requires_approval: false` and `escalated: true` (policy `escalate`).
 
 ### `GET /api/metrics?hours=24`
 Online evaluation summary. If `METRICS_TOKEN` is set, send header `X-Metrics-Token`. See [Evaluation](#evaluation-offline--online).
+
+### `GET /metrics`
+Prometheus exposition format (same `X-Metrics-Token` rule). Metric names are listed under [Observability](#observability-prometheus-grafana-opentelemetry).
 
 ### Errors
 Failures return `{"success": false, "error": "..."}` with a user-safe message (rate limit, database interruption, or a short error text). The full traceback goes to the server log.
@@ -263,12 +281,36 @@ Signals: error rate, MCP failure rate per tool, p50 and p95 latency, tokens per 
 | `EVAL_STORE` | `sqlite` | `sqlite`, `postgres` (recommended on Render) or `off` |
 | `EVAL_DB` | `evals/traces.db` | SQLite path |
 | `EVAL_STORE_TEXT` | `1` | `0` stops storing question and answer text |
-| `METRICS_TOKEN` | unset | Protects `/api/metrics` |
+| `METRICS_TOKEN` | unset | Protects `/api/metrics` and `/metrics` |
 | `EVAL_MAX_ERROR_RATE`, `EVAL_MAX_P95_START_S`, `EVAL_MAX_TOOL_FAILURE_RATE`, `EVAL_MIN_TRAJECTORY_VALID`, `EVAL_MAX_LEAKS`, `EVAL_MAX_REVISION_RATE`, `EVAL_MIN_REQUESTS` | see `evals/README.md` | Alert thresholds |
 
 ### CI (`.github/workflows/eval.yml`)
 - **offline-mock** runs on every push and pull request: `pytest` plus the mock evaluation with a 100% gate.
 - **online-canary** runs daily and on demand against the deployed app. Add the repository variable `APP_URL` (Settings, Secrets and variables, Actions, Variables).
+
+## Observability (Prometheus, Grafana, OpenTelemetry)
+
+The project keeps its custom online-evaluation traces (`evals/online.py`) and now also exposes the same facts in the formats operations teams use.
+
+| Signal | Where | Notes |
+|---|---|---|
+| Metrics | `GET /metrics` (Prometheus text) | `travel_requests_total{kind,outcome}`, `travel_request_seconds`, `travel_node_seconds{node}`, `travel_tool_calls_total{tool,ok}`, `travel_llm_tokens_total`, `travel_revisions`, `travel_escalations_total`. Same `X-Metrics-Token` protection as `/api/metrics`. Labels are low-cardinality: no thread ids, no user text. |
+| Traces | OTLP/HTTP when `OTEL_EXPORTER_OTLP_ENDPOINT` is set | FastAPI auto-instrumentation plus one span per agent run (`travel.start`, `travel.resume`). No-op when unset. |
+| Alerts | `infra/observability/alert-rules.yaml` | Error rate, p95 latency, MCP tool failure rate, escalations, token-spend spike, target down. CloudWatch alarms cover the AWS path. |
+| Dashboard | `infra/observability/grafana/travel-planner.json` | Provisioned automatically by the compose stack. |
+
+Run the local stack: `docker compose -f docker-compose.observability.yml up --build` (app :8000, Prometheus :9090, Grafana :3000).
+
+## Infrastructure as code
+
+| Path | What it does | Status |
+|---|---|---|
+| `render.yaml` | Render Blueprint: web service, PostgreSQL, daily canary cron, secrets as `sync: false` | Written, not applied |
+| `infra/terraform/aws/` | VPC, ECR (immutable tags), ECS Fargate + ALB, RDS PostgreSQL, Secrets Manager, OTel sidecar, CloudWatch alarms + SNS, GitHub OIDC deploy role (no stored AWS keys), `/metrics` blocked on the public listener | Syntax-checked only; CI runs `terraform validate` |
+| `.github/workflows/infra.yml` | `terraform validate`, `promtool check rules`, collector config validation, compose config check | Runs on pull requests |
+| `.github/workflows/deploy-aws.yml` | Manual: eval gate, then OIDC login, build once, push immutable tag, roll the ECS service (circuit breaker rolls back) behind a `production` environment approval | Written, not run |
+
+Nothing in `infra/` has been applied to a real account. Run `terraform plan` and read it before any apply.
 
 ## Deployment on Render
 
@@ -280,6 +322,7 @@ Signals: error rate, MCP failure rate per tool, p50 and p95 latency, tokens per 
 Set at least: `GROQ_API_KEY`, `TAVILY_API_KEY`, `OPENWEATHER_API_KEY`, `DATABASE_URL`. Recommended: `METRICS_TOKEN`, `EVAL_STORE=postgres`. See [Configuration](#configuration).
 
 ### Steps
+Optional: create everything from `render.yaml` (New, Blueprint) instead of by hand.
 1. Push to GitHub. Render builds the Docker image and starts `uvicorn app:app --host 0.0.0.0 --port $PORT`.
 2. Wait until the service shows **Live**, then open `/health`.
 3. Run the canary: `python -m evals.canary --url https://YOUR-APP.onrender.com`.

@@ -22,5 +22,7 @@ LangGraph, LangChain, FastAPI, MCP (`langchain-mcp-adapters`), Groq (`openai/gpt
 - Understand the design: [Architecture](Architecture)
 - Set keys and options: [Configuration](Configuration)
 - Evaluation: [Evaluation](Evaluation)
+- Metrics, traces, alerts: [Observability](Observability)
+- Terraform, Render blueprint, CI: [Infrastructure as Code](Infrastructure-as-Code)
 - Deploy: [Deployment on Render](Deployment-on-Render)
 - Something broke: [Troubleshooting](Troubleshooting)

@@ -5,12 +5,13 @@ import traceback
 
 import uvicorn
 from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
 
 import backend
+import observability
 from backend import resume_travel_agent, run_travel_agent
 from evals.online import STORE, instrument, summarize
 from mcp_client import mcp_status
@@ -27,6 +28,7 @@ app = FastAPI(
     description="LangGraph Multi-Agent Travel Planner with FastAPI Frontend",
     version="2.0.0",
 )
+observability.setup_tracing(app)       # OTLP traces when OTEL_EXPORTER_OTLP_ENDPOINT is set; otherwise no-op
 app.mount("/static", StaticFiles(directory=str(BASE_DIR / "static")), name="static")
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 
@@ -106,6 +108,16 @@ def metrics(request: Request, hours: float = 24):
     if token and request.headers.get("x-metrics-token") != token:
         return _error(401, "Invalid or missing X-Metrics-Token header.")
     return summarize(STORE.load(min(max(hours, 0.1), 24 * 30)))
+
+
+@app.get("/metrics")
+def prometheus_metrics(request: Request):
+    """Prometheus scrape endpoint. Protect with METRICS_TOKEN (Prometheus: authorization.credentials / header)."""
+    token = os.getenv("METRICS_TOKEN")
+    if token and request.headers.get("x-metrics-token") != token:
+        return _error(401, "Invalid or missing X-Metrics-Token header.")
+    body, ctype = observability.render()
+    return Response(content=body, media_type=ctype)
 
 
 @app.get("/favicon.ico")

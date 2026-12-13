@@ -1,0 +1,24 @@
+flowchart TB
+    subgraph Dev[Development and QA]
+        GH[GitHub repo] --> CI[eval.yml: pytest + mock offline eval gate]
+        GH --> INF[infra.yml: terraform validate, promtool, otel validate, compose config]
+    end
+    CI --> DEP{Deploy target}
+    DEP -- default --> RND[Render blueprint render.yaml: web + Postgres + canary cron]
+    DEP -- optional --> OIDC[deploy-aws.yml: GitHub OIDC role, human approval]
+    OIDC --> ECR[ECR immutable tags] --> ECS[ECS Fargate service + circuit-breaker rollback]
+    subgraph Run[Runtime on AWS - Terraform infra/terraform/aws]
+        ALB[ALB HTTPS: /metrics and /api/metrics blocked publicly] --> ECS
+        ECS --> APP[app container: FastAPI + LangGraph + MCP]
+        ECS --> OTL[otel-collector sidecar]
+        APP --> RDS[(RDS PostgreSQL: checkpoints + eval traces)]
+        SM[Secrets Manager] -.-> APP
+    end
+    subgraph Obs[Observability]
+        APP -- /metrics --> PROM[Prometheus + alert-rules] --> GRAF[Grafana dashboard]
+        OTL -- OTLP traces --> BACK[OTLP backend: Tempo, X-Ray, Datadog]
+        ECS --> CW[CloudWatch alarms] --> SNS[SNS email]
+        APP -- EVAL_TRACE rows --> ONL[evals.online summary + alerts]
+        CAN[Scheduled canary: evals.canary --full] --> ALB
+    end
+    APP <-- MCP --> TOOLS[Tavily, OpenWeather custom stdio, AviationStack]
