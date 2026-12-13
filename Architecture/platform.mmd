@@ -1,24 +1,22 @@
-flowchart TB
-    subgraph Dev[Development and QA]
-        GH[GitHub repo] --> CI[eval.yml: pytest + mock offline eval gate]
-        GH --> INF[infra.yml: terraform validate, promtool, otel validate, compose config]
-    end
+flowchart TD
+    GH[GitHub repo] --> CI[eval.yml: pytest + offline eval gate]
+    GH --> INF[infra.yml: terraform validate, promtool, compose config]
     CI --> DEP{Deploy target}
-    DEP -- default --> RND[Render blueprint render.yaml: web + Postgres + canary cron]
-    DEP -- optional --> OIDC[deploy-aws.yml: GitHub OIDC role, human approval]
-    OIDC --> ECR[ECR immutable tags] --> ECS[ECS Fargate service + circuit-breaker rollback]
-    subgraph Run[Runtime on AWS - Terraform infra/terraform/aws]
-        ALB[ALB HTTPS: /metrics and /api/metrics blocked publicly] --> ECS
-        ECS --> APP[app container: FastAPI + LangGraph + MCP]
-        ECS --> OTL[otel-collector sidecar]
-        APP --> RDS[(RDS PostgreSQL: checkpoints + eval traces)]
-        SM[Secrets Manager] -.-> APP
-    end
-    subgraph Obs[Observability]
-        APP -- /metrics --> PROM[Prometheus + alert-rules] --> GRAF[Grafana dashboard]
-        OTL -- OTLP traces --> BACK[OTLP backend: Tempo, X-Ray, Datadog]
-        ECS --> CW[CloudWatch alarms] --> SNS[SNS email]
-        APP -- EVAL_TRACE rows --> ONL[evals.online summary + alerts]
-        CAN[Scheduled canary: evals.canary --full] --> ALB
-    end
-    APP <-- MCP --> TOOLS[Tavily, OpenWeather custom stdio, AviationStack]
+    INF --> DEP
+    DEP -- default --> RND[Render blueprint: web + Postgres + canary cron]
+    DEP -- optional, human approval --> OIDC[deploy-aws.yml: GitHub OIDC role]
+    OIDC --> ECR[ECR immutable tags]
+    ECR --> ECS[ECS Fargate: circuit-breaker rollback]
+    ALB[ALB HTTPS: /metrics blocked publicly] --> ECS
+    ECS --> APP[App: FastAPI + LangGraph + MCP]
+    ECS --> OTL[OTel collector sidecar]
+    SM[Secrets Manager] -.-> APP
+    APP --> RDS[(RDS PostgreSQL: checkpoints + eval traces)]
+    APP -- /metrics --> PROM[Prometheus + alert rules]
+    PROM --> GRAF[Grafana dashboard]
+    OTL -- OTLP traces --> BACK[Tempo, X-Ray or Datadog]
+    ECS --> CW[CloudWatch alarms]
+    CW --> SNS[SNS email]
+    APP -- EVAL_TRACE --> ONL[Online eval summary + alerts]
+    CAN[Scheduled canary: evals.canary --full] --> ALB
+    APP <-- MCP --> TOOLS[Tavily, OpenWeather, AviationStack]
