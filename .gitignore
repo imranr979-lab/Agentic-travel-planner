@@ -222,4 +222,5 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
-.idea/
+# Local secret files (e.g. Prometheus metrics token)
+secrets/

@@ -1,4 +1,5 @@
 from pathlib import Path
+import hmac
 import logging
 import os
 import traceback
@@ -101,21 +102,34 @@ async def health_check():
     return {"status": "ok", "message": "Travel Planning API is running", "mcp_servers": mcp_status()}
 
 
+def _metrics_authorized(request: Request) -> bool:
+    """True if METRICS_TOKEN is unset, or the request carries it as `X-Metrics-Token` or `Authorization: Bearer`.
+
+    Prometheus can only send the Bearer form (scrape_config `authorization`), so both are accepted.
+    """
+    token = os.getenv("METRICS_TOKEN")
+    if not token:
+        return True
+    supplied = request.headers.get("x-metrics-token", "")
+    auth = request.headers.get("authorization", "")
+    if not supplied and auth.lower().startswith("bearer "):
+        supplied = auth[7:].strip()
+    return hmac.compare_digest(supplied.encode(), token.encode())
+
+
 @app.get("/api/metrics")
 def metrics(request: Request, hours: float = 24):
     """Online evaluation summary (latency, errors, MCP failures, HITL feedback, alerts)."""
-    token = os.getenv("METRICS_TOKEN")
-    if token and request.headers.get("x-metrics-token") != token:
-        return _error(401, "Invalid or missing X-Metrics-Token header.")
+    if not _metrics_authorized(request):
+        return _error(401, "Invalid or missing metrics token (X-Metrics-Token header or Authorization: Bearer).")
     return summarize(STORE.load(min(max(hours, 0.1), 24 * 30)))
 
 
 @app.get("/metrics")
 def prometheus_metrics(request: Request):
-    """Prometheus scrape endpoint. Protect with METRICS_TOKEN (Prometheus: authorization.credentials / header)."""
-    token = os.getenv("METRICS_TOKEN")
-    if token and request.headers.get("x-metrics-token") != token:
-        return _error(401, "Invalid or missing X-Metrics-Token header.")
+    """Prometheus scrape endpoint. Protect with METRICS_TOKEN (header `X-Metrics-Token` or `Authorization: Bearer`)."""
+    if not _metrics_authorized(request):
+        return _error(401, "Invalid or missing metrics token (X-Metrics-Token header or Authorization: Bearer).")
     body, ctype = observability.render()
     return Response(content=body, media_type=ctype)
 
