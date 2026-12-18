@@ -3,6 +3,13 @@
 #
 # STATUS: template. Written and syntax-checked, NOT applied to a real AWS account. Run `terraform fmt -check`,
 # `terraform validate` and `terraform plan` (CI does the first two: .github/workflows/infra.yml) before any apply.
+#
+# SANDBOX MODE (default: var.sandbox = true) is for a short rehearsal in a throwaway account:
+#   - HTTP listener on :80 when no certificate_arn is given (no domain needed). Traffic is NOT encrypted: use no real data.
+#   - no NAT gateway: tasks run in public subnets with a public IP (the task security group still only accepts the ALB)
+#   - RDS: no deletion protection, no final snapshot, 1-day backups; ECR force-delete; secrets deleted immediately on destroy
+#   - Container Insights off; the service starts with 0 tasks until you push an image and scale it up (see RUNBOOK in the PR notes)
+# Set sandbox = false and a real certificate_arn for anything that outlives a rehearsal.
 terraform {
   required_version = ">= 1.6"
   required_providers {
@@ -13,13 +20,28 @@ terraform {
 provider "aws" { region = var.region }
 
 variable "region" { default = "us-east-1" }
+variable "sandbox" {
+  description = "true = cheap, easy-to-destroy rehearsal settings; false = production-style settings"
+  type        = bool
+  default     = true
+}
 variable "name" { default = "travel-planner" }
 variable "github_repo" { description = "owner/repo allowed to deploy via OIDC, e.g. imranr979-lab/Agentic-travel-planner" }
-variable "image" { description = "ECR image URI incl. tag (CI replaces the task definition image on each deploy)" }
-variable "certificate_arn" { description = "ACM certificate for the HTTPS listener" }
+variable "image" {
+  description = "ECR image URI incl. tag (CI replaces the task definition image on each deploy)"
+  default     = "placeholder:latest" # sandbox: the service starts with 0 tasks, so this is never pulled until you scale up
+}
+variable "certificate_arn" {
+  description = "ACM certificate for the HTTPS listener. Leave empty for an HTTP-only sandbox (no domain needed)."
+  default     = ""
+}
 variable "alarm_email" { description = "Email subscribed to the alarm SNS topic" }
 variable "max_revisions" { default = "3" }
 variable "revision_limit_policy" { default = "escalate" }
+
+locals {
+  https = var.certificate_arn != ""
+}
 
 data "aws_availability_zones" "az" {}
 data "aws_caller_identity" "me" {}
@@ -32,13 +54,14 @@ module "vpc" {
   azs                = slice(data.aws_availability_zones.az.names, 0, 2)
   private_subnets    = ["10.30.1.0/24", "10.30.2.0/24"]
   public_subnets     = ["10.30.101.0/24", "10.30.102.0/24"]
-  enable_nat_gateway = true
+  enable_nat_gateway = !var.sandbox # sandbox: tasks use public subnets instead (saves the NAT gateway hourly cost)
   single_nat_gateway = true
 }
 
 resource "aws_ecr_repository" "app" {
   name                 = var.name
   image_tag_mutability = "IMMUTABLE"
+  force_delete         = var.sandbox # lets `terraform destroy` remove the repo even if images were pushed
   image_scanning_configuration { scan_on_push = true }
 }
 
@@ -47,8 +70,9 @@ locals {
   api_secrets = ["GROQ_API_KEY", "TAVILY_API_KEY", "OPENWEATHER_API_KEY", "METRICS_TOKEN"]
 }
 resource "aws_secretsmanager_secret" "api" {
-  for_each = toset(local.api_secrets)
-  name     = "${var.name}/${each.key}"
+  for_each                = toset(local.api_secrets)
+  name                    = "${var.name}/${each.key}"
+  recovery_window_in_days = var.sandbox ? 0 : 30 # 0 = delete immediately, so the names can be reused after destroy
 }
 # After apply:  aws secretsmanager put-secret-value --secret-id travel-planner/GROQ_API_KEY --secret-string '...'
 
@@ -82,12 +106,15 @@ resource "aws_db_instance" "db" {
   password                  = random_password.db.result
   db_subnet_group_name      = aws_db_subnet_group.db.name
   vpc_security_group_ids    = [aws_security_group.db.id]
-  backup_retention_period   = 7
-  deletion_protection       = true
-  skip_final_snapshot       = false
-  final_snapshot_identifier = "${var.name}-final"
+  backup_retention_period   = var.sandbox ? 1 : 7
+  deletion_protection       = !var.sandbox
+  skip_final_snapshot       = var.sandbox
+  final_snapshot_identifier = var.sandbox ? null : "${var.name}-final"
 }
-resource "aws_secretsmanager_secret" "database_url" { name = "${var.name}/DATABASE_URL" }
+resource "aws_secretsmanager_secret" "database_url" {
+  name                    = "${var.name}/DATABASE_URL"
+  recovery_window_in_days = var.sandbox ? 0 : 30
+}
 resource "aws_secretsmanager_secret_version" "database_url" {
   secret_id     = aws_secretsmanager_secret.database_url.id
   secret_string = "postgresql://travel:${random_password.db.result}@${aws_db_instance.db.address}:5432/travel"
@@ -154,7 +181,7 @@ resource "aws_ecs_cluster" "this" {
   name = var.name
   setting {
     name  = "containerInsights"
-    value = "enabled"
+    value = var.sandbox ? "disabled" : "enabled"
   }
 }
 data "aws_iam_policy_document" "ecs_trust" {
@@ -250,11 +277,14 @@ resource "aws_ecs_task_definition" "app" {
 resource "aws_security_group" "alb" {
   name   = "${var.name}-alb"
   vpc_id = module.vpc.vpc_id
-  ingress {
-    from_port   = 443
-    to_port     = 443
-    protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"]
+  dynamic "ingress" {
+    for_each = local.https ? [443] : [80] # HTTPS with a certificate, plain HTTP for the sandbox
+    content {
+      from_port   = ingress.value
+      to_port     = ingress.value
+      protocol    = "tcp"
+      cidr_blocks = ["0.0.0.0/0"]
+    }
   }
   egress {
     from_port   = 0
@@ -293,11 +323,11 @@ resource "aws_lb_target_group" "app" {
   vpc_id      = module.vpc.vpc_id
   health_check { path = "/health" }
 }
-resource "aws_lb_listener" "https" {
+resource "aws_lb_listener" "main" {
   load_balancer_arn = aws_lb.this.arn
-  port              = 443
-  protocol          = "HTTPS"
-  certificate_arn   = var.certificate_arn
+  port              = local.https ? 443 : 80
+  protocol          = local.https ? "HTTPS" : "HTTP"
+  certificate_arn   = local.https ? var.certificate_arn : null
   default_action {
     type             = "forward"
     target_group_arn = aws_lb_target_group.app.arn
@@ -305,7 +335,7 @@ resource "aws_lb_listener" "https" {
 }
 # Operational endpoints are not public: scrape them from inside the VPC.
 resource "aws_lb_listener_rule" "block_metrics" {
-  listener_arn = aws_lb_listener.https.arn
+  listener_arn = aws_lb_listener.main.arn
   priority     = 1
   condition {
     path_pattern { values = ["/metrics", "/api/metrics"] }
@@ -324,22 +354,23 @@ resource "aws_ecs_service" "app" {
   name            = var.name
   cluster         = aws_ecs_cluster.this.id
   task_definition = aws_ecs_task_definition.app.arn
-  desired_count   = 2
+  desired_count   = var.sandbox ? 0 : 2 # sandbox: scale up yourself after pushing an image
   launch_type     = "FARGATE"
   deployment_circuit_breaker {
     enable   = true
     rollback = true # failing health checks roll the deploy back automatically
   }
   network_configuration {
-    subnets         = module.vpc.private_subnets
-    security_groups = [aws_security_group.svc.id]
+    subnets          = var.sandbox ? module.vpc.public_subnets : module.vpc.private_subnets
+    security_groups  = [aws_security_group.svc.id]
+    assign_public_ip = var.sandbox
   }
   load_balancer {
     target_group_arn = aws_lb_target_group.app.arn
     container_name   = "app"
     container_port   = 8000
   }
-  lifecycle { ignore_changes = [task_definition] } # CI owns image rollouts, Terraform owns infrastructure
+  lifecycle { ignore_changes = [task_definition, desired_count] } # CI owns image rollouts, Terraform owns infrastructure
 }
 
 # ---------------------------------------------------------------- alarms (CloudWatch complements the Prometheus rules)
@@ -390,3 +421,4 @@ resource "aws_cloudwatch_metric_alarm" "cpu" {
 output "gha_role_arn" { value = aws_iam_role.gha_deploy.arn }
 output "ecr_url" { value = aws_ecr_repository.app.repository_url }
 output "alb_dns" { value = aws_lb.this.dns_name }
+output "app_url" { value = "${local.https ? "https" : "http"}://${aws_lb.this.dns_name}" }

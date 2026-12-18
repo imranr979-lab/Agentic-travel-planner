@@ -59,7 +59,7 @@
    },
    "targets": [
     {
-     "expr": "sum(rate(travel_requests_total{outcome=\"error\"}[5m])) / clamp_min(sum(rate(travel_requests_total[5m])),1e-9)",
+     "expr": "(sum(rate(travel_requests_total{outcome=\"error\"}[5m])) or vector(0)) / (sum(rate(travel_requests_total[5m])) > 0)",
      "legendFormat": "",
      "refId": "A"
     }
@@ -176,7 +176,7 @@
    },
    "targets": [
     {
-     "expr": "sum(rate(travel_revisions_sum[1h])) / clamp_min(sum(rate(travel_revisions_count[1h])),1e-9)",
+     "expr": "sum(rate(travel_revisions_sum[1h])) / (sum(rate(travel_revisions_count[1h])) > 0)",
      "legendFormat": "",
      "refId": "A"
     }
@@ -260,7 +260,7 @@
    },
    "targets": [
     {
-     "expr": "sum(rate(travel_llm_calls_total[1h])) / clamp_min(sum(rate(travel_requests_total[1h])),1e-9)",
+     "expr": "sum(rate(travel_llm_calls_total[1h])) / (sum(rate(travel_requests_total[1h])) > 0)",
      "legendFormat": "",
      "refId": "A"
     }

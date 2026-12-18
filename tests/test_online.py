@@ -21,7 +21,8 @@ def client():
     return TestClient(app_module.app), backend
 
 
-def test_traffic_is_traced_and_summarized(client):
+def test_traffic_is_traced_and_summarized(client, monkeypatch):
+    monkeypatch.delenv("METRICS_TOKEN", raising=False)
     c, backend = client
     from evals import core
     r = c.post("/api/travel", json={"message": "Plan a trip to Rome with hotel and weather"}).json()
