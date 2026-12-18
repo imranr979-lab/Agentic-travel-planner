@@ -11,6 +11,12 @@ Why this file exists: the project already had LangSmith-free custom traces (eval
     travel_llm_calls_total / travel_llm_tokens_total
     travel_revisions{...}                        histogram of revision_count at request end
     travel_escalations_total                     revision-limit escalations (policy=escalate)
+    travel_llm_cost_usd_total                    ESTIMATED spend: tokens x LLM_USD_PER_1M_TOKENS (0 until you set a price)
+    travel_guardrail_events_total{kind,source}   prompt-injection / secret-redaction events (security.py)
+    travel_tool_denied_total{agent,tool}         tool calls refused by the per-agent allow-list
+    travel_rate_limited_total{route}             requests rejected with 429
+    travel_load_shed_total{route}                requests rejected with 503 (all run slots busy)
+    travel_inflight_runs                         gauge: agent runs executing right now
 * Tracing: set OTEL_EXPORTER_OTLP_ENDPOINT (e.g. http://otel-collector:4318). If the OpenTelemetry packages or the
   endpoint are absent, every helper here is a harmless no-op, so local runs and tests need nothing extra.
 
@@ -25,7 +31,7 @@ import os
 log = logging.getLogger("travel_planner.observability")
 
 try:
-    from prometheus_client import CONTENT_TYPE_LATEST, REGISTRY, Counter, Histogram, generate_latest
+    from prometheus_client import CONTENT_TYPE_LATEST, REGISTRY, Counter, Gauge, Histogram, generate_latest
     _PROM = True
 except Exception:                                      # prometheus-client not installed: metrics become no-ops
     _PROM = False
@@ -42,6 +48,52 @@ if _PROM:
     LLM_TOKENS = Counter("travel_llm_tokens_total", "LLM tokens")
     REVISIONS = Histogram("travel_revisions", "Revision rounds per request", buckets=(0, 1, 2, 3, 4, 5))
     ESCALATIONS = Counter("travel_escalations_total", "Revision-limit escalations")
+    LLM_COST = Counter("travel_llm_cost_usd_total", "Estimated LLM spend in USD (tokens x LLM_USD_PER_1M_TOKENS)")
+    GUARDRAIL_EVENTS = Counter("travel_guardrail_events_total", "Security guardrail events", ["kind", "source"])
+    TOOL_DENIED = Counter("travel_tool_denied_total", "Tool calls denied by the per-agent allow-list", ["agent", "tool"])
+    RATE_LIMITED = Counter("travel_rate_limited_total", "Requests rejected by the rate limiter", ["route"])
+    LOAD_SHED = Counter("travel_load_shed_total", "Requests rejected with 503 because all run slots were busy", ["route"])
+    INFLIGHT = Gauge("travel_inflight_runs", "Agent runs executing right now (autoscaling / saturation signal)")
+
+
+def _price_per_token() -> float:
+    """USD per token from LLM_USD_PER_1M_TOKENS (a blended estimate you set from your provider's price page; 0 = off)."""
+    try:
+        return max(0.0, float(os.getenv("LLM_USD_PER_1M_TOKENS", "0"))) / 1_000_000
+    except ValueError:
+        return 0.0
+
+
+def count_guardrail(kind: str, source: str) -> None:
+    if _PROM:
+        GUARDRAIL_EVENTS.labels(kind, source[:40]).inc()
+
+
+def count_tool_denied(agent: str, tool: str) -> None:
+    if _PROM:
+        TOOL_DENIED.labels(agent[:40], tool[:60]).inc()
+
+
+def count_rate_limited(route: str) -> None:
+    if _PROM:
+        RATE_LIMITED.labels(route[:40]).inc()
+
+
+def count_load_shed(route: str) -> None:
+    if _PROM:
+        LOAD_SHED.labels(route[:40]).inc()
+
+
+@contextlib.contextmanager
+def inflight():
+    """Gauge of agent runs in progress; wrap each run so dashboards and autoscalers can see saturation."""
+    if _PROM:
+        INFLIGHT.inc()
+    try:
+        yield
+    finally:
+        if _PROM:
+            INFLIGHT.dec()
 
 
 def outcome_of(trace) -> str:
@@ -70,6 +122,7 @@ def record(trace) -> str:
             TOOL_CALLS.labels(t["name"], str(bool(t.get("ok", True))).lower()).inc()
         LLM_CALLS.inc(trace.llm_calls or 0)
         LLM_TOKENS.inc(trace.tokens or 0)
+        LLM_COST.inc((trace.tokens or 0) * _price_per_token())
         REVISIONS.observe(trace.revision_count or 0)
         if out == "escalated":
             ESCALATIONS.inc()
@@ -126,3 +179,62 @@ def span(name: str, **attrs):
         for k, v in attrs.items():
             sp.set_attribute(k, v)
         yield sp
+
+
+# ------------------------------------------------------------------------------------------ structured logging
+class _ContextFilter(logging.Filter):
+    """Adds request_id (security.REQUEST_ID) and the active OpenTelemetry trace/span ids to every record."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        try:
+            import security                                       # lazy: security imports this module
+            record.request_id = security.REQUEST_ID.get()
+        except Exception:
+            record.request_id = "-"
+        record.trace_id = record.span_id = "-"
+        try:
+            from opentelemetry import trace
+            ctx = trace.get_current_span().get_span_context()
+            if ctx and ctx.is_valid:
+                record.trace_id = format(ctx.trace_id, "032x")
+                record.span_id = format(ctx.span_id, "016x")
+        except Exception:
+            pass
+        return True
+
+
+class JsonFormatter(logging.Formatter):
+    """One JSON object per line (CloudWatch, Cloud Logging, Azure Log Analytics and Loki all parse it).
+
+    Audit lines ("AUDIT {...}") are merged into the object so `event`, `agent`, `tool` become queryable fields."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        import json
+        msg = record.getMessage()
+        out = {"ts": self.formatTime(record, "%Y-%m-%dT%H:%M:%S%z"), "level": record.levelname, "logger": record.name,
+               "request_id": getattr(record, "request_id", "-"), "trace_id": getattr(record, "trace_id", "-"),
+               "span_id": getattr(record, "span_id", "-")}
+        if msg.startswith("AUDIT {"):
+            try:
+                out.update(json.loads(msg[6:]))
+                out["kind"] = "audit"
+            except ValueError:
+                out["message"] = msg
+        else:
+            out["message"] = msg
+        if record.exc_info:
+            out["exc"] = self.formatException(record.exc_info)
+        return json.dumps(out, default=str)
+
+
+def configure_logging() -> None:
+    """LOG_FORMAT=json switches the root handler to JSON lines. Always attaches request/trace ids to records."""
+    root = logging.getLogger()
+    if not root.handlers:
+        logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO").upper())
+    flt = _ContextFilter()
+    for h in root.handlers:
+        h.addFilter(flt)
+        if os.getenv("LOG_FORMAT", "text").lower() == "json":
+            h.setFormatter(JsonFormatter())
+    logging.getLogger("travel_planner.audit").setLevel(logging.INFO)

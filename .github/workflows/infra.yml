@@ -11,13 +11,19 @@ jobs:
       - uses: actions/checkout@v4
       - uses: hashicorp/setup-terraform@v3
         with: { terraform_version: "1.9.8" }
-      - name: terraform fmt (advisory)
-        run: terraform -chdir=infra/terraform/aws fmt -check -diff
-        continue-on-error: true
-      - name: terraform validate
+      - name: terraform fmt
+        run: terraform fmt -check -recursive -diff infra/terraform
+      - name: terraform validate (aws, gcp, azure) - the real provider schema check
         run: |
-          terraform -chdir=infra/terraform/aws init -backend=false
-          terraform -chdir=infra/terraform/aws validate
+          for d in aws gcp azure; do
+            terraform -chdir=infra/terraform/$d init -backend=false -input=false
+            terraform -chdir=infra/terraform/$d validate
+          done
+      - name: Kubernetes manifests (kustomize + kubeconform)
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/kubernetes-sigs/kustomize/master/hack/install_kustomize.sh | bash
+          curl -fsSL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz | tar xz
+          for o in gke aks sandbox-db; do ./kustomize build infra/k8s/overlays/$o | ./kubeconform -ignore-missing-schemas -summary; done
       - name: Prometheus rules and config
         run: |
           docker run --rm -v "$PWD/infra/observability:/c" --entrypoint promtool prom/prometheus:v2.55.1 check rules /c/alert-rules.yaml

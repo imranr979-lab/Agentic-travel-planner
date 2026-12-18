@@ -28,6 +28,8 @@ import certifi
 from dotenv import load_dotenv
 from langchain_mcp_adapters.client import MultiServerMCPClient
 
+import security
+
 log = logging.getLogger("travel_planner.mcp")
 
 # ------------------------------------------------------------------ configuration
@@ -192,6 +194,10 @@ def _to_text(result: Any) -> str:
 
 
 async def _call(server: str, tool_name: str, args: dict[str, Any] | None = None) -> str:
+    """Call one MCP tool. Security: the calling agent must be allowed to use this tool (least privilege, audited),
+    and the result is scanned for indirect prompt injection before any LLM sees it."""
+    if not security.authorize_tool(server, tool_name):
+        raise MCPToolError(f"Tool '{server}.{tool_name}' is not permitted for this agent.")
     attempts = TOOL_RETRIES + 1
     last: BaseException | None = None
     for attempt in range(1, attempts + 1):
@@ -201,7 +207,7 @@ async def _call(server: str, tool_name: str, args: dict[str, Any] | None = None)
             if tool is None:
                 raise MCPToolError(f"Tool '{tool_name}' not found on '{server}'. Available: {sorted(tools)}")
             result = await asyncio.wait_for(tool.ainvoke(args or {}), timeout=TOOL_TIMEOUT)
-            return _to_text(result)
+            return security.sanitize_tool_output(_to_text(result), f"{server}.{tool_name}")
         except MCPToolError:
             raise
         except Exception as exc:                         # includes TimeoutError and ExceptionGroup

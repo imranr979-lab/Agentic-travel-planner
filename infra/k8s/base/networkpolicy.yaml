@@ -1,0 +1,23 @@
+# Default deny, then allow only what the app needs. (Enforced on GKE Dataplane V2 and AKS with Azure/Cilium network policy.)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: travel-planner
+spec:
+  podSelector:
+    matchLabels: {app: travel-planner}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports: [{port: 8000, protocol: TCP}]      # load balancer / health checks (source ranges are cloud-specific)
+  egress:
+    - ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]   # DNS
+    - ports: [{port: 443, protocol: TCP}]       # LLM, search, weather APIs and the cloud monitoring endpoints
+    - ports: [{port: 5432, protocol: TCP}]      # PostgreSQL

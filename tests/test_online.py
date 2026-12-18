@@ -7,6 +7,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 os.environ["EVAL_DB"] = str(Path(tempfile.mkdtemp()) / "traces.db")
 os.environ["EVAL_MIN_REQUESTS"] = "1"
+os.environ["METRICS_TOKEN"] = ""   # tests must not depend on a METRICS_TOKEN from a local .env
 
 import pytest                                                    # noqa: E402
 from fastapi.testclient import TestClient                        # noqa: E402

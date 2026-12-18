@@ -37,6 +37,22 @@ Set these in `.env` locally or in the Render environment. Only `GROQ_API_KEY` is
 ## Evaluation and monitoring
 See [Evaluation](Evaluation): `EVAL_STORE`, `EVAL_DB`, `EVAL_STORE_TEXT`, `METRICS_TOKEN` and the `EVAL_MAX_*` alert thresholds.
 
+## Security, scalability and logging
+| Variable | Purpose |
+|---|---|
+| `APP_ENV` | `production` hides `/docs` and `/openapi.json` |
+| `LOG_FORMAT` | `json` for one JSON object per line (cloud log pipelines) |
+| `AUTH_MODE` | `off` (default), `apikey` or `oidc`; see [Security](Security) |
+| `API_KEYS` | `name:role:sha256hex,...` (hashes only) |
+| `OIDC_ISSUER`, `OIDC_AUDIENCE`, `OIDC_JWKS_URL`, `OIDC_ROLE_CLAIM` | OIDC token validation |
+| `RATE_LIMIT_PER_MIN` | Per-client requests per minute per instance (default 30) |
+| `MAX_CONCURRENT_RUNS` | Agent runs per instance before 503 (default 8) |
+| `MAX_BODY_BYTES` | Request body cap (default 65536) |
+| `TRUSTED_PROXY_HOPS` | How many proxies to trust for `X-Forwarded-For` (ALB = 1) |
+| `TOOL_POLICY` | `enforce` (default), `audit` or `off` |
+| `READINESS_REQUIRED` | Keys `/ready` must find (default the three provider keys) |
+| `LLM_USD_PER_1M_TOKENS` | Price used for the estimated-cost metric |
+
 ## Security notes
 - Never commit `.env`. Rotate any key that appears in a log, screenshot or chat.
 - The Tavily MCP URL contains the API key, so the `httpx` and `httpcore` loggers are set to WARNING to keep it out of logs.

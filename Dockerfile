@@ -17,8 +17,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY requirements.txt .
 
 # Install Python dependencies
+COPY requirements-oidc.txt .
+ARG WITH_OIDC=0
 RUN pip install --no-cache-dir --upgrade pip \
-    && pip install --no-cache-dir -r requirements.txt
+    && pip install --no-cache-dir -r requirements.txt \
+    && if [ "$WITH_OIDC" = "1" ]; then pip install --no-cache-dir -r requirements-oidc.txt; fi
 
 # Copy the complete project
 COPY . .
@@ -35,4 +38,5 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=40s \
   CMD curl -fsS http://127.0.0.1:${PORT}/health || exit 1
 
 # Shell form so ${PORT} is expanded at runtime
-CMD uvicorn app:app --host 0.0.0.0 --port ${PORT}
+# --timeout-graceful-shutdown: on SIGTERM finish in-flight plans (up to 30 s) before exiting; pair with ECS stopTimeout / k8s terminationGracePeriodSeconds
+CMD uvicorn app:app --host 0.0.0.0 --port ${PORT} --timeout-graceful-shutdown 30 --no-server-header --proxy-headers --forwarded-allow-ips='*'

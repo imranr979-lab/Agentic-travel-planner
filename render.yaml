@@ -4,6 +4,11 @@ databases:
   - name: travel-planner-db
     plan: basic-256mb
     postgresMajorVersion: "16"
+envVarGroups:
+  - name: travel-planner-shared
+    envVars:
+      - key: METRICS_TOKEN              # generated once by Render; shared by the app and Prometheus, never committed
+        generateValue: true
 services:
   - type: web
     name: travel-planner
@@ -12,15 +17,27 @@ services:
     healthCheckPath: /health
     autoDeployTrigger: checksPass        # deploy only after the GitHub checks (offline eval gate) pass
     plan: starter
+    scaling:                             # horizontal autoscaling needs a Professional workspace; remove this block on a Starter plan
+      minInstances: 1
+      maxInstances: 3
+      targetCPUPercent: 70
+      targetMemoryPercent: 80
     envVars:
+      - fromGroup: travel-planner-shared
       - {key: DATABASE_URL, fromDatabase: {name: travel-planner-db, property: connectionString}}
       - {key: GROQ_API_KEY, sync: false}
       - {key: TAVILY_API_KEY, sync: false}
       - {key: OPENWEATHER_API_KEY, sync: false}
-      - {key: METRICS_TOKEN, sync: false}
       - {key: MAX_REVISIONS, value: "3"}
       - {key: REVISION_LIMIT_POLICY, value: escalate}
       - {key: EVAL_STORE, value: postgres}
+      - {key: APP_ENV, value: production}
+      - {key: LOG_FORMAT, value: json}
+      - {key: TRUSTED_PROXY_HOPS, value: "1"}
+      - {key: TOOL_POLICY, value: enforce}
+      - {key: RATE_LIMIT_PER_MIN, value: "30"}
+      - {key: MAX_CONCURRENT_RUNS, value: "8"}
+      - {key: AUTH_MODE, value: "off"}      # off | apikey | oidc (see auth.py); apikey also needs API_KEYS (sha256 hashes)
       - {key: OTEL_EXPORTER_OTLP_ENDPOINT, sync: false}   # optional: your OTLP backend
   - type: cron
     name: travel-planner-canary
@@ -30,3 +47,27 @@ services:
     startCommand: python -m evals.canary --url "$APP_URL" --full
     envVars:
       - {key: APP_URL, sync: false}
+
+  # ---- observability (private Prometheus + login-protected Grafana) --------------------------------------------------
+  - type: pserv                          # private service: reachable only from your other Render services
+    name: travel-planner-prometheus
+    runtime: docker
+    dockerfilePath: ./infra/observability/render/prometheus/Dockerfile
+    dockerContext: ./infra/observability
+    plan: starter
+    disk: {name: prometheus-data, mountPath: /prometheus, sizeGB: 5}
+    envVars:
+      - fromGroup: travel-planner-shared
+      - {key: APP_HOSTPORT, fromService: {type: web, name: travel-planner, property: hostport}}
+  - type: web
+    name: travel-planner-grafana
+    runtime: docker
+    dockerfilePath: ./infra/observability/render/grafana/Dockerfile
+    dockerContext: ./infra/observability
+    plan: starter
+    healthCheckPath: /api/health
+    disk: {name: grafana-data, mountPath: /var/lib/grafana, sizeGB: 1}
+    envVars:
+      - {key: PROMETHEUS_HOSTPORT, fromService: {type: pserv, name: travel-planner-prometheus, property: hostport}}
+      - {key: GF_SECURITY_ADMIN_PASSWORD, sync: false}   # set once in the dashboard; never commit it
+      - {key: GF_SERVER_ROOT_URL, sync: false}           # e.g. https://travel-planner-grafana.onrender.com

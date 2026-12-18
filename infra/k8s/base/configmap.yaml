@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: travel-planner-config
+data:
+  APP_ENV: production
+  LOG_FORMAT: json
+  EVAL_STORE: postgres
+  TOOL_POLICY: enforce
+  AUTH_MODE: "off"                # off | apikey | oidc (see auth.py)
+  RATE_LIMIT_PER_MIN: "30"
+  MAX_CONCURRENT_RUNS: "8"
+  TRUSTED_PROXY_HOPS: "1"         # the cloud load balancer
+  MAX_REVISIONS: "3"
+  REVISION_LIMIT_POLICY: finalize
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://localhost:4318   # collector sidecar
+  OTEL_SERVICE_NAME: travel-planner
