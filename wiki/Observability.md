@@ -20,3 +20,18 @@ Run the local stack: `docker compose -f docker-compose.observability.yml up --bu
 | ToolFailureRateHigh | Which tool label is failing; MCP server logs; API key activation |
 | EscalationsRising | Read the feedback of escalated threads; adjust agent prompts or MAX_REVISIONS |
 | TokenSpendSpike | Retry loops, prompt growth, a single heavy user |
+
+
+## Observability on each platform
+Same app signals everywhere (Prometheus `/metrics`, OTLP traces, JSON logs with `request_id`/`trace_id`, one shared `alert-rules.yaml`); only the backend changes.
+
+| Platform | Metrics and alerts | Traces | Logs | Dashboards | Commands |
+|---|---|---|---|---|---|
+| Local | Prometheus + rules | collector (debug) | stdout | Grafana | compose, above |
+| Render | private Prometheus + rules | optional OTLP backend | Render logs | Grafana service | [Render](Deployment-on-Render) |
+| AWS | Amazon Managed Prometheus (rules file), CloudWatch alarms | X-Ray | CloudWatch Logs + log metrics | CloudWatch dashboard, optional Managed Grafana | [AWS](Deployment-on-AWS) |
+| GCP | Managed Prometheus, Monitoring alert policies | Cloud Trace | Cloud Logging | Cloud Monitoring dashboard | [GCP](Deployment-on-GCP) |
+| Azure | Managed Prometheus, rule group, KQL alert | Application Insights | Log Analytics | Managed Grafana | [Azure](Deployment-on-Azure) |
+
+Added metrics: `travel_llm_cost_usd_total`, `travel_guardrail_events_total`, `travel_tool_denied_total`, `travel_rate_limited_total`, `travel_load_shed_total`, `travel_inflight_runs`. Added alerts: SLO burn rate (14.4x and 6x) and saturation/security groups. Runbook anchors: `docs/RUNBOOK.md`.
+Status: only the local stack and the earlier AWS sandbox run were verified by running them; the other platform integrations are written and statically checked.

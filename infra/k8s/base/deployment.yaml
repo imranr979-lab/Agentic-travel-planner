@@ -1,0 +1,80 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: travel-planner
+  labels: {app: travel-planner}
+spec:
+  replicas: 2
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 1, maxUnavailable: 0}   # never drop below capacity during a rollout
+  selector:
+    matchLabels: {app: travel-planner}
+  template:
+    metadata:
+      labels: {app: travel-planner}
+    spec:
+      serviceAccountName: travel-planner
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 45               # > uvicorn graceful shutdown (30 s): in-flight plans finish
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: {type: RuntimeDefault}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector: {matchLabels: {app: travel-planner}}
+      containers:
+        - name: app
+          image: REPLACE_ME_IMAGE        # overlays set the registry; CI sets the immutable tag
+          ports: [{name: http, containerPort: 8000}]
+          envFrom:
+            - configMapRef: {name: travel-planner-config}
+            - secretRef: {name: travel-planner-secrets}   # GROQ_API_KEY, TAVILY_API_KEY, OPENWEATHER_API_KEY, METRICS_TOKEN, DATABASE_URL
+          env:
+            - {name: PORT, value: "8000"}
+          resources:
+            requests: {cpu: 250m, memory: 512Mi}
+            limits: {memory: 1Gi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+          startupProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 5
+            failureThreshold: 24
+          livenessProbe:                  # liveness never touches the database
+            httpGet: {path: /health, port: http}
+            periodSeconds: 15
+            timeoutSeconds: 3
+          readinessProbe:                 # readiness checks config + DB: a broken pod is taken out of rotation, not restarted
+            httpGet: {path: /ready, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 5
+          lifecycle:
+            preStop:
+              exec: {command: ["sleep", "10"]}   # let the load balancer deregister the pod before SIGTERM
+        - name: otel-collector
+          image: otel/opentelemetry-collector-contrib:0.111.0
+          args: ["--config=/etc/otel/config.yaml"]
+          envFrom:
+            - secretRef: {name: travel-planner-secrets}   # METRICS_TOKEN, for scraping /metrics
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 256Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: otel-config, mountPath: /etc/otel, readOnly: true}
+      volumes:
+        - {name: tmp, emptyDir: {}}
+        - name: otel-config
+          configMap: {name: otel-collector-config}

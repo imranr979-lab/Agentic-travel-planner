@@ -1,0 +1,32 @@
+# Cloud-neutral part of the collector. Overlays replace exporters/pipelines with the cloud's own backend.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: otel-collector-config
+data:
+  config.yaml: |
+    receivers:
+      otlp:
+        protocols:
+          http:
+            endpoint: 127.0.0.1:4318
+    processors:
+      memory_limiter:
+        check_interval: 5s
+        limit_mib: 200
+      batch: {}
+      attributes/redact:
+        actions:
+          - {key: travel.query, action: delete}
+          - {key: http.request.body, action: delete}
+          - {key: llm.prompt, action: delete}
+          - {key: llm.completion, action: delete}
+    exporters:
+      debug:
+        verbosity: basic
+    service:
+      pipelines:
+        traces:
+          receivers: [otlp]
+          processors: [memory_limiter, attributes/redact, batch]
+          exporters: [debug]

@@ -1,0 +1,4 @@
+apiVersion: 1
+datasources:
+  # PROMETHEUS_HOSTPORT is injected by Render (render.yaml: fromService hostport of the private Prometheus service)
+  - {name: Prometheus, uid: prom, type: prometheus, access: proxy, url: "http://${PROMETHEUS_HOSTPORT}", isDefault: true}

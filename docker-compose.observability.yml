@@ -3,21 +3,32 @@
 #   prometheus http://localhost:9090      (rules: infra/observability/alert-rules.yaml)
 #   grafana    http://localhost:3000      (anonymous viewer; dashboard "Travel Planner: SLOs")
 # Needs a .env with GROQ_API_KEY, TAVILY_API_KEY, OPENWEATHER_API_KEY. Postgres holds LangGraph checkpoints.
+# Prometheus reads the metrics token from ./secrets/metrics_token (create it first; the file must exist):
+#   mkdir -p secrets && printf '%s' "$METRICS_TOKEN" > secrets/metrics_token   # use the same value as METRICS_TOKEN in .env
+# If METRICS_TOKEN is not set for the app, put any placeholder in the file; the app then ignores the header.
 services:
   app:
     build: .
     env_file: .env
     environment:
-      DATABASE_URL: postgresql://travel:travel@db:5432/travel
+      DATABASE_URL: postgresql://travel:travel@db:5432/travel?sslmode=disable   # local Postgres has no SSL; Render keeps the default sslmode=require
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
       OTEL_SERVICE_NAME: travel-planner
       EVAL_STORE: postgres
     ports: ["8000:8000"]
-    depends_on: [db, otel-collector]
+    restart: on-failure
+    depends_on:
+      db: {condition: service_healthy}      # the app connects to Postgres at import time, so wait until it is ready
+      otel-collector: {condition: service_started}
   db:
     image: postgres:16-alpine
     environment: {POSTGRES_USER: travel, POSTGRES_PASSWORD: travel, POSTGRES_DB: travel}
     volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U travel -d travel"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
   otel-collector:
     image: otel/opentelemetry-collector-contrib:0.116.1
     command: ["--config=/etc/otel/config.yaml"]
@@ -27,6 +38,7 @@ services:
     volumes:
       - ./infra/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./infra/observability/alert-rules.yaml:/etc/prometheus/alert-rules.yaml:ro
+      - ./secrets/metrics_token:/etc/prometheus/metrics_token:ro
     ports: ["9090:9090"]
   grafana:
     image: grafana/grafana:11.3.1

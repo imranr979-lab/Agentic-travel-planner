@@ -1,0 +1,15 @@
+# Azure Monitor managed Prometheus (addon-metric-collection) reads this PodMonitor CRD.
+# NOTE: bearer-token support on azmonitoring PodMonitor follows prometheus-operator's `authorization` field; confirm on your AKS version.
+apiVersion: azmonitoring.coreos.com/v1
+kind: PodMonitor
+metadata: {name: travel-planner}
+spec:
+  selector:
+    matchLabels: {app: travel-planner}
+  podMetricsEndpoints:
+    - port: http
+      path: /metrics
+      interval: 30s
+      authorization:
+        type: Bearer
+        credentials: {name: travel-planner-secrets, key: METRICS_TOKEN}

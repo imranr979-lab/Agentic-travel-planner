@@ -1,0 +1,17 @@
+# Managed Prometheus reads the metrics token from a Secret in this namespace, so its collector needs read access to that one Secret.
+# (Per Google's managed-collection docs; confirm the service account name on your cluster: kubectl -n gmp-system get sa)
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: gmp-read-metrics-token}
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [travel-planner-secrets]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: gmp-read-metrics-token}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: gmp-read-metrics-token}
+subjects:
+  - {kind: ServiceAccount, name: collector, namespace: gmp-system}
