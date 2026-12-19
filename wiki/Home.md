@@ -24,5 +24,7 @@ LangGraph, LangChain, FastAPI, MCP (`langchain-mcp-adapters`), Groq (`openai/gpt
 - Tools and data sources: [MCP Tools](MCP-Tools)
 - Call the backend: [API Reference](API-Reference)
 - Evaluation: [Evaluation](Evaluation)
+- Metrics, traces, alerts: [Observability](Observability)
+- Terraform, Render blueprint, CI: [Infrastructure as Code](Infrastructure-as-Code)
 - Deploy: [Deployment on Render](Deployment-on-Render)
 - Something broke: [Troubleshooting](Troubleshooting)

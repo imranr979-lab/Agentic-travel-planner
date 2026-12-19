@@ -221,3 +221,14 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local secret files (e.g. Prometheus metrics token)
+secrets/
+
+# Terraform (never commit state, plans or real variable values)
+*.tfstate
+*.tfstate.*
+tf.plan
+*.tfvars
+!*.tfvars.example
+.terraform/

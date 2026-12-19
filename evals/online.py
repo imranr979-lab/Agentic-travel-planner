@@ -29,6 +29,8 @@ from pathlib import Path
 
 from . import core
 
+import observability  # noqa: E402  (repo-root module)
+
 log = logging.getLogger("travel_planner.eval")
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -77,7 +79,7 @@ class TraceStore:
             data["query"], data["answer"] = data["query"][:500], data["answer"][:2000]
         log.info("EVAL_TRACE %s", json.dumps({k: data[k] for k in (
             "trace_id", "kind", "thread_id", "latency_ms", "error", "guardrail_allowed", "selected_agents",
-            "requires_approval", "revision_count", "llm_calls", "tokens")} | {
+            "requires_approval", "revision_count", "escalated", "llm_calls", "tokens")} | {
             "nodes": trace.node_names, "tools": [(t["name"], t["ok"]) for t in trace.tools]}))
         try:
             with self._lock:
@@ -128,17 +130,21 @@ def instrument(backend) -> None:
             a = bound.arguments
             tr = None
             try:
-                with core.trace_scope(kind, a.get("thread_id") or "") as tr:
+                with observability.span(f"travel.{kind}") as sp, core.trace_scope(kind, a.get("thread_id") or "") as tr:
                     if kind == "start":
                         tr.query = str(a.get("user_input", ""))
                     else:
                         tr.approved, tr.feedback = bool(a.get("approved")), str(a.get("feedback", ""))[:500]
                     result = fn(*args, **kwargs)
                     core.fill_from_result(tr, result)
+                    if sp is not None:
+                        sp.set_attribute("travel.revision_count", tr.revision_count)
+                        sp.set_attribute("travel.escalated", bool(getattr(tr, "escalated", False)))
                     return result
             finally:
                 if tr is not None:
                     STORE.add(tr)
+                    observability.record(tr)
         inner.__wrapped__ = fn
         return inner
 

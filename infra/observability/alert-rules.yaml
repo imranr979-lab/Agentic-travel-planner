@@ -1,0 +1,79 @@
+groups:
+  - name: travel-planner-slo
+    rules:
+      - alert: TravelErrorRateHigh
+        expr: sum(rate(travel_requests_total{outcome="error"}[5m])) / clamp_min(sum(rate(travel_requests_total[5m])), 1e-9) > 0.05
+        for: 10m
+        labels: {severity: page}
+        annotations: {summary: "Error rate above 5% for 10 minutes", runbook: "wiki/Troubleshooting"}
+      - alert: TravelLatencyP95High
+        expr: histogram_quantile(0.95, sum(rate(travel_request_seconds_bucket{kind="start"}[10m])) by (le)) > 90
+        for: 10m
+        labels: {severity: ticket}
+        annotations: {summary: "p95 plan-generation latency above 90s"}
+      - alert: ToolFailureRateHigh                # MCP servers (Tavily, weather, flights) failing
+        expr: sum(rate(travel_tool_calls_total{ok="false"}[15m])) / clamp_min(sum(rate(travel_tool_calls_total[15m])), 1e-9) > 0.20
+        for: 15m
+        labels: {severity: ticket}
+        annotations: {summary: "More than 20% of MCP tool calls failing"}
+      - alert: EscalationsRising                   # users hitting the revision limit: quality or UX problem
+        expr: increase(travel_escalations_total[1h]) >= 3
+        labels: {severity: ticket}
+        annotations: {summary: "3+ revision-limit escalations in an hour; review feedback and agent quality"}
+      - alert: TokenSpendSpike
+        expr: sum(rate(travel_llm_tokens_total[1h])) > 3 * sum(rate(travel_llm_tokens_total[1h] offset 1d))
+        for: 30m
+        labels: {severity: ticket}
+        annotations: {summary: "Token usage 3x the same hour yesterday (retry storm or prompt growth)"}
+      - alert: TravelTargetDown
+        expr: up{job="travel-planner"} == 0
+        for: 5m
+        labels: {severity: page}
+
+  # ---- Error-budget burn-rate alerts for the availability SLO (docs/SLO.md): 99.5% of plan requests succeed over 30 days.
+  # Budget = 0.5%. Multi-window: the long window proves it is real, the short window proves it is still happening.
+  - name: travel-planner-slo-burn
+    rules:
+      - alert: TravelErrorBudgetFastBurn            # 14.4x: the 30-day budget would be gone in ~2 days
+        expr: |
+          ((sum(rate(travel_requests_total{outcome="error"}[1h])) or vector(0)) / (sum(rate(travel_requests_total[1h])) > 0)) > (14.4 * 0.005)
+          and
+          ((sum(rate(travel_requests_total{outcome="error"}[5m])) or vector(0)) / (sum(rate(travel_requests_total[5m])) > 0)) > (14.4 * 0.005)
+        labels: {severity: page}
+        annotations: {summary: "Fast error-budget burn (14.4x)", runbook: "docs/RUNBOOK.md#error-budget-burn"}
+      - alert: TravelErrorBudgetSlowBurn            # 6x over 6h: budget gone in ~5 days
+        expr: |
+          ((sum(rate(travel_requests_total{outcome="error"}[6h])) or vector(0)) / (sum(rate(travel_requests_total[6h])) > 0)) > (6 * 0.005)
+          and
+          ((sum(rate(travel_requests_total{outcome="error"}[30m])) or vector(0)) / (sum(rate(travel_requests_total[30m])) > 0)) > (6 * 0.005)
+        labels: {severity: page}
+        annotations: {summary: "Slow error-budget burn (6x)", runbook: "docs/RUNBOOK.md#error-budget-burn"}
+  - name: travel-planner-saturation-and-security
+    rules:
+      - alert: TravelSaturated                      # users are being refused: scale out or raise MAX_CONCURRENT_RUNS
+        expr: sum(rate(travel_load_shed_total[5m])) > 0
+        for: 5m
+        labels: {severity: ticket}
+        annotations: {summary: "Requests are being load-shed (503) for 5 minutes", runbook: "docs/RUNBOOK.md#saturation"}
+      - alert: TravelInflightNearLimit
+        expr: sum(travel_inflight_runs) > 0.8 * count(up{job="travel-planner"} == 1) * 8     # 8 = default MAX_CONCURRENT_RUNS
+        for: 10m
+        labels: {severity: ticket}
+        annotations: {summary: "In-flight runs above 80% of capacity; autoscaling should be adding instances"}
+      - alert: TravelToolDenied                     # an agent tried a tool outside its allow-list: possible injection
+        expr: increase(travel_tool_denied_total[15m]) > 0
+        labels: {severity: ticket}
+        annotations: {summary: "An agent attempted a tool it is not allowed to use", runbook: "docs/RUNBOOK.md#security-event"}
+      - alert: TravelInjectionSpike
+        expr: sum(increase(travel_guardrail_events_total{kind!="hidden_unicode",kind!="secret_redacted"}[15m])) > 10
+        labels: {severity: ticket}
+        annotations: {summary: "More than 10 prompt-injection attempts in 15 minutes", runbook: "docs/RUNBOOK.md#security-event"}
+      - alert: TravelSecretRedacted                 # a secret-shaped string reached a response: treat as an incident
+        expr: increase(travel_guardrail_events_total{kind="secret_redacted"}[15m]) > 0
+        labels: {severity: page}
+        annotations: {summary: "A secret-shaped string was redacted from a response", runbook: "docs/RUNBOOK.md#security-event"}
+      - alert: TravelCostSpike
+        expr: sum(increase(travel_llm_cost_usd_total[1h])) > 3 * sum(increase(travel_llm_cost_usd_total[1h] offset 1d)) and sum(increase(travel_llm_cost_usd_total[1h])) > 0.5
+        for: 30m
+        labels: {severity: ticket}
+        annotations: {summary: "Estimated LLM spend 3x the same hour yesterday (and above $0.50/h)"}

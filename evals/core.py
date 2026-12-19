@@ -59,6 +59,7 @@ class Trace:
     selected_agents: list[str] = field(default_factory=list)
     requires_approval: bool | None = None
     revision_count: int = 0
+    escalated: bool = False
     approved: bool | None = None
     feedback: str = ""
 
@@ -102,6 +103,7 @@ def fill_from_result(trace: Trace, result: dict | None) -> None:
     trace.selected_agents = list(result.get("selected_agents", []))
     trace.requires_approval = result.get("requires_approval")
     trace.revision_count = int(result.get("revision_count", 0) or 0)
+    trace.escalated = bool(result.get("escalated", False))
 
 
 # ------------------------------------------------------------------ LangGraph callback handler
@@ -219,6 +221,7 @@ def validate_trajectory(nodes: list[str]) -> tuple[bool, str]:
 
     supervisor -> guardrail_blocked                                              (blocked)
     supervisor -> agents* -> itinerary -> human_approval -> final_agent          (approved)
+                                          human_approval -> escalate                (revision limit, policy=escalate)
                                           human_approval -> revision_router -> agents* -> itinerary -> human_approval ...
     A request that was resumed starts at human_approval; a paused request ends at human_approval.
     """
@@ -241,8 +244,8 @@ def validate_trajectory(nodes: list[str]) -> tuple[bool, str]:
         i += 1
         if i == n:
             return True, ""                                  # paused, waiting for the human
-        if nodes[i] == "final_agent":
-            return (i == n - 1), "" if i == n - 1 else "nodes after final_agent"
+        if nodes[i] in ("final_agent", "escalate"):
+            return (i == n - 1), "" if i == n - 1 else f"nodes after {nodes[i]}"
         if nodes[i] != "revision_router":
             return False, f"unexpected '{nodes[i]}' after human_approval"
         i, err = _agent_block(nodes, i + 1)

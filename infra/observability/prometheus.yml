@@ -1,0 +1,22 @@
+global: {scrape_interval: 15s, evaluation_interval: 15s}
+rule_files: [/etc/prometheus/alert-rules.yaml]
+scrape_configs:
+  # Local compose: scrape the app container. The app accepts the token as `Authorization: Bearer <METRICS_TOKEN>`
+  # (and as `X-Metrics-Token`). Prometheus reads the token from a file so it is never committed:
+  #   mkdir -p secrets && printf '%s' "$METRICS_TOKEN" > secrets/metrics_token      (secrets/ is git-ignored)
+  # If METRICS_TOKEN is unset on the app, the header is ignored and the scrape still works.
+  - job_name: travel-planner
+    metrics_path: /metrics
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/metrics_token
+    static_configs: [{targets: ["app:8000"]}]
+
+  # Deployed on Render: use this job instead of the one above (a Prometheus you run yourself, outside Render).
+  # - job_name: travel-planner-render
+  #   scheme: https
+  #   metrics_path: /metrics
+  #   authorization:
+  #     type: Bearer
+  #     credentials_file: /etc/prometheus/metrics_token
+  #   static_configs: [{targets: ["<service>.onrender.com"]}]

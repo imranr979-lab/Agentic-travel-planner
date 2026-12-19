@@ -1,0 +1,55 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+  - ingress.yaml
+  - podmonitoring.yaml
+  - rbac.yaml
+images:
+  - name: REPLACE_ME_IMAGE
+    newName: REGION-docker.pkg.dev/PROJECT_ID/travel-planner/app   # terraform output image_repo
+    newTag: v1
+patches:
+  - target: {kind: ServiceAccount, name: travel-planner}
+    patch: |-
+      - op: add
+        path: /metadata/annotations
+        value:
+          iam.gke.io/gcp-service-account: travel-planner-app@PROJECT_ID.iam.gserviceaccount.com   # Cloud Trace + Monitoring writer
+  - target: {kind: Service, name: travel-planner}
+    patch: |-
+      - op: add
+        path: /metadata/annotations
+        value:
+          cloud.google.com/neg: '{"ingress": true}'
+          cloud.google.com/backend-config: '{"default": "travel-planner"}'
+  - target: {kind: ConfigMap, name: otel-collector-config}
+    # Traces -> Cloud Trace. Metrics are scraped by Google Managed Prometheus (podmonitoring.yaml), not by the collector.
+    patch: |-
+      - op: replace
+        path: /data/config.yaml
+        value: |
+          receivers:
+            otlp:
+              protocols:
+                http:
+                  endpoint: 127.0.0.1:4318
+          processors:
+            memory_limiter: {check_interval: 5s, limit_mib: 200}
+            batch: {}
+            resourcedetection: {detectors: [env, gcp], override: false}
+            attributes/redact:
+              actions:
+                - {key: travel.query, action: delete}
+                - {key: http.request.body, action: delete}
+                - {key: llm.prompt, action: delete}
+                - {key: llm.completion, action: delete}
+          exporters:
+            googlecloud: {}
+            debug: {verbosity: basic}
+          service:
+            pipelines:
+              traces:
+                receivers: [otlp]
+                processors: [memory_limiter, attributes/redact, resourcedetection, batch]
+                exporters: [googlecloud]

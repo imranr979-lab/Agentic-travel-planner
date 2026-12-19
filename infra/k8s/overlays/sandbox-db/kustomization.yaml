@@ -1,0 +1,7 @@
+# Add-on for throw-away sandbox clusters only: PostgreSQL inside the cluster so you do not pay for a managed database.
+# Use:  kubectl apply -k infra/k8s/overlays/sandbox-db   (after the namespace exists), then set DATABASE_URL to postgresql://travel:<password>@postgres.travel-planner.svc:5432/travel?sslmode=disable
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: travel-planner
+resources:
+  - postgres.yaml

@@ -1,0 +1,7 @@
+# Copy to terraform.tfvars (git-ignored). Do not commit real values.
+region      = "us-east-2"
+github_repo = "imranr979-lab/Agentic-travel-planner"
+alarm_email = "you@example.com"
+sandbox     = true
+# certificate_arn = ""   # empty = HTTP-only sandbox (no domain needed)
+# image           = "<account-id>.dkr.ecr.us-east-2.amazonaws.com/travel-planner:v1"   # set after you push the image

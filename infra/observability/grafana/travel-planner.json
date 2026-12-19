@@ -1,0 +1,460 @@
+{
+ "title": "Travel Planner: SLOs",
+ "uid": "travel-slo",
+ "schemaVersion": 39,
+ "version": 2,
+ "refresh": "30s",
+ "time": {
+  "from": "now-6h",
+  "to": "now"
+ },
+ "panels": [
+  {
+   "id": 1,
+   "type": "timeseries",
+   "title": "Requests by outcome (per s)",
+   "gridPos": {
+    "x": 0,
+    "y": 0,
+    "w": 8,
+    "h": 7
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prom"
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short"
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "expr": "sum by (outcome) (rate(travel_requests_total[5m]))",
+     "legendFormat": "{{outcome}}",
+     "refId": "A"
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "type": "timeseries",
+   "title": "Error ratio (SLO < 5%)",
+   "gridPos": {
+    "x": 8,
+    "y": 0,
+    "w": 8,
+    "h": 7
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prom"
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percentunit"
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "expr": "(sum(rate(travel_requests_total{outcome=\"error\"}[5m])) or vector(0)) / (sum(rate(travel_requests_total[5m])) > 0)",
+     "legendFormat": "",
+     "refId": "A"
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "type": "timeseries",
+   "title": "Plan latency p50 / p95 (s)",
+   "gridPos": {
+    "x": 16,
+    "y": 0,
+    "w": 8,
+    "h": 7
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prom"
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s"
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "expr": "histogram_quantile(0.5, sum(rate(travel_request_seconds_bucket{kind=\"start\"}[10m])) by (le))",
+     "legendFormat": "p50",
+     "refId": "B"
+    },
+    {
+     "expr": "histogram_quantile(0.95, sum(rate(travel_request_seconds_bucket{kind=\"start\"}[10m])) by (le))",
+     "legendFormat": "p95",
+     "refId": "A"
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "type": "timeseries",
+   "title": "MCP tool failures by tool",
+   "gridPos": {
+    "x": 0,
+    "y": 7,
+    "w": 8,
+    "h": 7
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prom"
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short"
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "expr": "sum by (tool) (rate(travel_tool_calls_total{ok=\"false\"}[15m]))",
+     "legendFormat": "{{tool}}",
+     "refId": "A"
+    }
+   ]
+  },
+  {
+   "id": 5,
+   "type": "timeseries",
+   "title": "Slowest nodes p95 (s)",
+   "gridPos": {
+    "x": 8,
+    "y": 7,
+    "w": 8,
+    "h": 7
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prom"
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s"
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "expr": "histogram_quantile(0.95, sum(rate(travel_node_seconds_bucket[10m])) by (le, node))",
+     "legendFormat": "{{node}}",
+     "refId": "A"
+    }
+   ]
+  },
+  {
+   "id": 6,
+   "type": "timeseries",
+   "title": "Revision rounds (avg)",
+   "gridPos": {
+    "x": 16,
+    "y": 7,
+    "w": 8,
+    "h": 7
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prom"
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short"
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "expr": "sum(rate(travel_revisions_sum[1h])) / (sum(rate(travel_revisions_count[1h])) > 0)",
+     "legendFormat": "",
+     "refId": "A"
+    }
+   ]
+  },
+  {
+   "id": 7,
+   "type": "stat",
+   "title": "Escalations (last 24h)",
+   "gridPos": {
+    "x": 0,
+    "y": 14,
+    "w": 6,
+    "h": 5
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prom"
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short"
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "expr": "sum(increase(travel_escalations_total[24h]))",
+     "legendFormat": "",
+     "refId": "A"
+    }
+   ]
+  },
+  {
+   "id": 8,
+   "type": "timeseries",
+   "title": "Tokens per hour",
+   "gridPos": {
+    "x": 6,
+    "y": 14,
+    "w": 9,
+    "h": 5
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prom"
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short"
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "expr": "sum(increase(travel_llm_tokens_total[1h]))",
+     "legendFormat": "",
+     "refId": "A"
+    }
+   ]
+  },
+  {
+   "id": 9,
+   "type": "timeseries",
+   "title": "LLM calls per request",
+   "gridPos": {
+    "x": 15,
+    "y": 14,
+    "w": 9,
+    "h": 5
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prom"
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short"
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "expr": "sum(rate(travel_llm_calls_total[1h])) / (sum(rate(travel_requests_total[1h])) > 0)",
+     "legendFormat": "",
+     "refId": "A"
+    }
+   ]
+  },
+  {
+   "id": 10,
+   "type": "timeseries",
+   "title": "Saturation: runs in flight / load shed (503) / rate limited (429)",
+   "gridPos": {
+    "x": 0,
+    "y": 19,
+    "w": 8,
+    "h": 7
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prom"
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short"
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "expr": "sum(travel_inflight_runs)",
+     "legendFormat": "in flight (all instances)",
+     "refId": "A"
+    },
+    {
+     "expr": "sum(rate(travel_load_shed_total[5m]))",
+     "legendFormat": "load shed per s",
+     "refId": "B"
+    },
+    {
+     "expr": "sum(rate(travel_rate_limited_total[5m]))",
+     "legendFormat": "rate limited per s",
+     "refId": "C"
+    }
+   ],
+   "description": "In flight near MAX_CONCURRENT_RUNS x instances means scale out; load shed > 0 means users are being refused."
+  },
+  {
+   "id": 11,
+   "type": "timeseries",
+   "title": "Guardrail events by kind (per hour)",
+   "gridPos": {
+    "x": 8,
+    "y": 19,
+    "w": 8,
+    "h": 7
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prom"
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short"
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "expr": "sum by (kind) (increase(travel_guardrail_events_total[1h]))",
+     "legendFormat": "{{kind}}",
+     "refId": "A"
+    }
+   ],
+   "description": "Prompt-injection screens, hidden-unicode stripping and secret redaction (security.py)."
+  },
+  {
+   "id": 12,
+   "type": "stat",
+   "title": "Tool calls denied by allow-list (24h)",
+   "gridPos": {
+    "x": 16,
+    "y": 19,
+    "w": 4,
+    "h": 7
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prom"
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short"
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "expr": "sum(increase(travel_tool_denied_total[24h]))",
+     "legendFormat": "",
+     "refId": "A"
+    }
+   ],
+   "description": "Any value above 0 means an agent tried a tool it is not allowed to use: investigate."
+  },
+  {
+   "id": 13,
+   "type": "stat",
+   "title": "Estimated LLM spend (USD, 24h)",
+   "gridPos": {
+    "x": 20,
+    "y": 19,
+    "w": 4,
+    "h": 7
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prom"
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "currencyUSD"
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "expr": "sum(increase(travel_llm_cost_usd_total[24h]))",
+     "legendFormat": "",
+     "refId": "A"
+    }
+   ],
+   "description": "tokens x LLM_USD_PER_1M_TOKENS. Shows 0 until you set the price; it is an estimate, not a bill."
+  },
+  {
+   "id": 14,
+   "type": "timeseries",
+   "title": "Availability SLO: success ratio (30d, target 99.5%)",
+   "gridPos": {
+    "x": 0,
+    "y": 26,
+    "w": 12,
+    "h": 7
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prom"
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percentunit"
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "expr": "1 - ((sum(increase(travel_requests_total{outcome=\"error\"}[30d])) or vector(0)) / (sum(increase(travel_requests_total[30d])) > 0))",
+     "legendFormat": "success ratio",
+     "refId": "A"
+    }
+   ],
+   "description": "Error budget = 0.5%. See docs/SLO.md for burn-rate alerts."
+  },
+  {
+   "id": 15,
+   "type": "timeseries",
+   "title": "Error-budget burn rate (1h; 14.4 = budget gone in 2 days)",
+   "gridPos": {
+    "x": 12,
+    "y": 26,
+    "w": 12,
+    "h": 7
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prom"
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short"
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "expr": "((sum(rate(travel_requests_total{outcome=\"error\"}[1h])) or vector(0)) / (sum(rate(travel_requests_total[1h])) > 0)) / 0.005",
+     "legendFormat": "burn rate",
+     "refId": "A"
+    }
+   ],
+   "description": "1.0 means the budget lasts exactly the SLO window."
+  }
+ ],
+ "templating": {
+  "list": []
+ },
+ "tags": [
+  "travel-planner"
+ ]
+}
