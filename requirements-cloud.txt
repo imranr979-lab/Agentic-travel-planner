@@ -1,0 +1,7 @@
+# Optional SDKs for the cloud-native guardrail providers. Install only what the chosen provider needs, or all three:
+#   docker build --build-arg WITH_CLOUD_GUARDRAILS=1 .
+# bedrock -> boto3 (AWS credentials come from the ECS task role); azure -> azure-identity (workload / managed identity);
+# modelarmor -> google-auth (Workload Identity / Application Default Credentials).
+boto3==1.45.5
+azure-identity==1.27.1
+google-auth==2.63.7
