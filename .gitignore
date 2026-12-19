@@ -225,13 +225,10 @@ __marimo__/
 # Local secret files (e.g. Prometheus metrics token)
 secrets/
 
-# Local / secrets
-.idea/
-evals/traces.db
-secrets/
-infra/terraform/aws/.terraform/
-infra/terraform/aws/*.tfstate
-infra/terraform/aws/*.tfstate.*
-infra/terraform/aws/*.tfvars
-!infra/terraform/aws/*.tfvars.example
-infra/terraform/aws/tf.plan
+# Terraform (never commit state, plans or real variable values)
+*.tfstate
+*.tfstate.*
+tf.plan
+*.tfvars
+!*.tfvars.example
+.terraform/

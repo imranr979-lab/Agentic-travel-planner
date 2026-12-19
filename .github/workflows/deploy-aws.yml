@@ -16,11 +16,11 @@ jobs:
     needs: eval-gate
     runs-on: ubuntu-latest
     environment: production        # add required reviewers in repo settings: human approval before prod
-    env: { AWS_REGION: us-east-1, SERVICE: travel-planner }
+    env: { AWS_REGION: "${{ vars.AWS_REGION || 'us-east-1' }}", SERVICE: travel-planner }
     steps:
       - uses: actions/checkout@v4
       - uses: aws-actions/configure-aws-credentials@v4
-        with: { role-to-assume: "${{ vars.AWS_DEPLOY_ROLE_ARN }}", aws-region: us-east-1 }
+        with: { role-to-assume: "${{ vars.AWS_DEPLOY_ROLE_ARN }}", aws-region: "${{ env.AWS_REGION }}" }
       - id: ecr
         uses: aws-actions/amazon-ecr-login@v2
       - name: Build and push (immutable tag = commit SHA)
@@ -43,3 +43,7 @@ jobs:
           ARN=$(aws ecs register-task-definition --cli-input-json file://new-td.json --query taskDefinition.taskDefinitionArn --output text)
           aws ecs update-service --cluster "$SERVICE" --service "$SERVICE" --task-definition "$ARN"
           aws ecs wait services-stable --cluster "$SERVICE" --services "$SERVICE"   # circuit breaker rolls back on failure
+      - name: Smoke test through the ALB (readiness checks config and the database)
+        run: |
+          DNS=$(aws elbv2 describe-load-balancers --names "$SERVICE" --query 'LoadBalancers[0].DNSName' --output text)
+          for i in 1 2 3 4 5 6; do curl -fsS "http://$DNS/ready" && exit 0; sleep 10; done; echo "ready check failed"; exit 1

@@ -2,7 +2,7 @@
  "title": "Travel Planner: SLOs",
  "uid": "travel-slo",
  "schemaVersion": 39,
- "version": 1,
+ "version": 2,
  "refresh": "30s",
  "time": {
   "from": "now-6h",
@@ -265,6 +265,190 @@
      "refId": "A"
     }
    ]
+  },
+  {
+   "id": 10,
+   "type": "timeseries",
+   "title": "Saturation: runs in flight / load shed (503) / rate limited (429)",
+   "gridPos": {
+    "x": 0,
+    "y": 19,
+    "w": 8,
+    "h": 7
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prom"
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short"
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "expr": "sum(travel_inflight_runs)",
+     "legendFormat": "in flight (all instances)",
+     "refId": "A"
+    },
+    {
+     "expr": "sum(rate(travel_load_shed_total[5m]))",
+     "legendFormat": "load shed per s",
+     "refId": "B"
+    },
+    {
+     "expr": "sum(rate(travel_rate_limited_total[5m]))",
+     "legendFormat": "rate limited per s",
+     "refId": "C"
+    }
+   ],
+   "description": "In flight near MAX_CONCURRENT_RUNS x instances means scale out; load shed > 0 means users are being refused."
+  },
+  {
+   "id": 11,
+   "type": "timeseries",
+   "title": "Guardrail events by kind (per hour)",
+   "gridPos": {
+    "x": 8,
+    "y": 19,
+    "w": 8,
+    "h": 7
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prom"
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short"
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "expr": "sum by (kind) (increase(travel_guardrail_events_total[1h]))",
+     "legendFormat": "{{kind}}",
+     "refId": "A"
+    }
+   ],
+   "description": "Prompt-injection screens, hidden-unicode stripping and secret redaction (security.py)."
+  },
+  {
+   "id": 12,
+   "type": "stat",
+   "title": "Tool calls denied by allow-list (24h)",
+   "gridPos": {
+    "x": 16,
+    "y": 19,
+    "w": 4,
+    "h": 7
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prom"
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short"
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "expr": "sum(increase(travel_tool_denied_total[24h]))",
+     "legendFormat": "",
+     "refId": "A"
+    }
+   ],
+   "description": "Any value above 0 means an agent tried a tool it is not allowed to use: investigate."
+  },
+  {
+   "id": 13,
+   "type": "stat",
+   "title": "Estimated LLM spend (USD, 24h)",
+   "gridPos": {
+    "x": 20,
+    "y": 19,
+    "w": 4,
+    "h": 7
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prom"
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "currencyUSD"
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "expr": "sum(increase(travel_llm_cost_usd_total[24h]))",
+     "legendFormat": "",
+     "refId": "A"
+    }
+   ],
+   "description": "tokens x LLM_USD_PER_1M_TOKENS. Shows 0 until you set the price; it is an estimate, not a bill."
+  },
+  {
+   "id": 14,
+   "type": "timeseries",
+   "title": "Availability SLO: success ratio (30d, target 99.5%)",
+   "gridPos": {
+    "x": 0,
+    "y": 26,
+    "w": 12,
+    "h": 7
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prom"
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percentunit"
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "expr": "1 - ((sum(increase(travel_requests_total{outcome=\"error\"}[30d])) or vector(0)) / (sum(increase(travel_requests_total[30d])) > 0))",
+     "legendFormat": "success ratio",
+     "refId": "A"
+    }
+   ],
+   "description": "Error budget = 0.5%. See docs/SLO.md for burn-rate alerts."
+  },
+  {
+   "id": 15,
+   "type": "timeseries",
+   "title": "Error-budget burn rate (1h; 14.4 = budget gone in 2 days)",
+   "gridPos": {
+    "x": 12,
+    "y": 26,
+    "w": 12,
+    "h": 7
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prom"
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short"
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "expr": "((sum(rate(travel_requests_total{outcome=\"error\"}[1h])) or vector(0)) / (sum(rate(travel_requests_total[1h])) > 0)) / 0.005",
+     "legendFormat": "burn rate",
+     "refId": "A"
+    }
+   ],
+   "description": "1.0 means the budget lasts exactly the SLO window."
   }
  ],
  "templating": {

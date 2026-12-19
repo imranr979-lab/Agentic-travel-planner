@@ -1,0 +1,15 @@
+# Google Managed Prometheus scrapes /metrics with the bearer token held in the same secret the app reads.
+apiVersion: monitoring.googleapis.com/v1
+kind: PodMonitoring
+metadata: {name: travel-planner}
+spec:
+  selector:
+    matchLabels: {app: travel-planner}
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 30s
+      authorization:
+        type: Bearer
+        credentials:
+          secret: {name: travel-planner-secrets, key: METRICS_TOKEN}

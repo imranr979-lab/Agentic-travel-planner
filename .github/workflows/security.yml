@@ -1,0 +1,38 @@
+name: security
+on:
+  push: { branches: [main] }
+  pull_request:
+  schedule: [{ cron: "23 6 * * 1" }]     # weekly: new CVEs appear without code changes
+  workflow_dispatch:
+permissions: { contents: read, security-events: write }
+
+jobs:
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: gitleaks/gitleaks-action@v2
+        env: { GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
+  dependencies:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install pip-audit && pip-audit -r requirements.txt
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t travel-planner:ci .
+      - uses: aquasecurity/trivy-action@0.28.0
+        with: { image-ref: "travel-planner:ci", severity: "CRITICAL,HIGH", ignore-unfixed: true, exit-code: "1" }
+      - uses: anchore/sbom-action@v0           # software bill of materials, attached as a build artifact
+        with: { image: "travel-planner:ci", format: spdx-json, artifact-name: sbom.spdx.json }
+  iac:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aquasecurity/trivy-action@0.28.0
+        with: { scan-type: config, scan-ref: infra, severity: "CRITICAL,HIGH", exit-code: "1" }

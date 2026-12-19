@@ -155,15 +155,17 @@ CI (`.github/workflows/infra.yml`) runs `promtool check rules`, the collector co
 | EscalationsRising | Read the feedback of escalated threads; adjust agent prompts or MAX_REVISIONS |
 | TokenSpendSpike | Retry loops, prompt growth, a single heavy user |
 
-## Troubleshooting what we hit
-| Symptom | Cause | Fix |
-|---|---|---|
-| `docker` is not recognized | Docker Desktop not installed, or the terminal was opened before install | Install Docker Desktop (needs WSL2: `wsl --install` as admin, then restart); open a new terminal |
-| Compose app exits with `PoolTimeout` | App started before Postgres was ready | `db` healthcheck + `depends_on: service_healthy` (already in the compose file) |
-| `server does not support SSL` | App defaulted to `sslmode=require` against local Postgres | `?sslmode=disable` in the compose `DATABASE_URL` |
-| `curl` prints nothing and status `000` | The app is not running or not reachable yet | `docker compose ... ps` and `logs app` |
-| 401 with the right token | Stale `$env:METRICS_TOKEN` in this window, or the app was started with a different token | Set the variable again in this window; make `.env`, `secrets/metrics_token` and the app agree; restart the app |
-| `printf`, `head`, `grep` not recognized | Those are bash tools, not PowerShell | Use the PowerShell forms above (`Select-Object -First 20`, `Select-String`) or Git Bash |
-| `Prometheus target DOWN: 401` | `secrets/metrics_token` is missing, empty or wrong | Recreate the file (section 2) and restart Prometheus |
-| `AWS: Unable to locate credentials` in a new terminal | `$env:AWS_PROFILE` is per window | `$env:AWS_PROFILE = "sandbox"`; `aws sso login --profile sandbox` if the session expired |
-| `aws` is not recognized after install | The AWS CLI folder is not on PATH | Add `C:\Program Files\Amazon\AWSCLIV2` to PATH; open a new terminal |
+
+## Observability on each platform
+Same app signals everywhere (Prometheus `/metrics`, OTLP traces, JSON logs with `request_id`/`trace_id`, one shared `alert-rules.yaml`); only the backend changes.
+
+| Platform | Metrics and alerts | Traces | Logs | Dashboards | Commands |
+|---|---|---|---|---|---|
+| Local | Prometheus + rules | collector (debug) | stdout | Grafana | compose, above |
+| Render | private Prometheus + rules | optional OTLP backend | Render logs | Grafana service | [Render](Deployment-on-Render) |
+| AWS | Amazon Managed Prometheus (rules file), CloudWatch alarms | X-Ray | CloudWatch Logs + log metrics | CloudWatch dashboard, optional Managed Grafana | [AWS](Deployment-on-AWS) |
+| GCP | Managed Prometheus, Monitoring alert policies | Cloud Trace | Cloud Logging | Cloud Monitoring dashboard | [GCP](Deployment-on-GCP) |
+| Azure | Managed Prometheus, rule group, KQL alert | Application Insights | Log Analytics | Managed Grafana | [Azure](Deployment-on-Azure) |
+
+Added metrics: `travel_llm_cost_usd_total`, `travel_guardrail_events_total`, `travel_tool_denied_total`, `travel_rate_limited_total`, `travel_load_shed_total`, `travel_inflight_runs`. Added alerts: SLO burn rate (14.4x and 6x) and saturation/security groups. Runbook anchors: `docs/RUNBOOK.md`.
+Status: only the local stack and the earlier AWS sandbox run were verified by running them; the other platform integrations are written and statically checked.

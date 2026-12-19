@@ -1,0 +1,57 @@
+name: deploy-k8s
+# Manual deploy to GKE or AKS (templates: never run end to end by the author). Needs the Terraform in infra/terraform/{gcp,azure} applied
+# and the repo variables listed in wiki/Deployment-on-GCP.md and wiki/Deployment-on-Azure.md. No long-lived cloud keys: OIDC federation only.
+on:
+  workflow_dispatch:
+    inputs:
+      cloud: { description: "gke or aks", required: true, type: choice, options: [gke, aks] }
+permissions: { id-token: write, contents: read }
+
+jobs:
+  eval-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -r requirements.txt pytest
+      - run: python -m pytest tests -q && python -m evals.offline --mode mock --min-score 100
+  deploy:
+    needs: eval-gate
+    runs-on: ubuntu-latest
+    environment: production        # required reviewers = human approval before prod
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install kustomize
+        run: curl -fsSL "https://raw.githubusercontent.com/kubernetes-sigs/kustomize/master/hack/install_kustomize.sh" | bash && sudo mv kustomize /usr/local/bin/
+
+      # ---- GKE
+      - if: inputs.cloud == 'gke'
+        uses: google-github-actions/auth@v2
+        with: { workload_identity_provider: "${{ vars.GCP_WIF_PROVIDER }}", service_account: "${{ vars.GCP_CI_SA }}" }
+      - if: inputs.cloud == 'gke'
+        uses: google-github-actions/get-gke-credentials@v2
+        with: { cluster_name: "${{ vars.GKE_CLUSTER }}", location: "${{ vars.GCP_REGION }}" }
+      - if: inputs.cloud == 'gke'
+        run: |
+          gcloud auth configure-docker "${{ vars.GCP_REGION }}-docker.pkg.dev" -q
+          echo "IMAGE=${{ vars.GCP_IMAGE_REPO }}:${GITHUB_SHA::12}" >> "$GITHUB_ENV"
+
+      # ---- AKS
+      - if: inputs.cloud == 'aks'
+        uses: azure/login@v2
+        with: { client-id: "${{ vars.AZURE_CI_CLIENT_ID }}", tenant-id: "${{ vars.AZURE_TENANT_ID }}", subscription-id: "${{ vars.AZURE_SUBSCRIPTION_ID }}" }
+      - if: inputs.cloud == 'aks'
+        run: |
+          az aks get-credentials -g "${{ vars.AZURE_RG }}" -n "${{ vars.AKS_CLUSTER }}" --overwrite-existing
+          az acr login -n "${{ vars.ACR_NAME }}"
+          echo "IMAGE=${{ vars.ACR_LOGIN_SERVER }}/travel-planner:${GITHUB_SHA::12}" >> "$GITHUB_ENV"
+
+      - name: Build and push (immutable tag = commit SHA)
+        run: docker build -t "$IMAGE" . && docker push "$IMAGE"
+      - name: Roll out
+        run: |
+          cd infra/k8s/overlays/${{ inputs.cloud }}
+          kustomize edit set image REPLACE_ME_IMAGE="$IMAGE"
+          kustomize build . | kubectl apply -f -
+          kubectl -n travel-planner rollout status deploy/travel-planner --timeout=300s   # fails (and you roll back) if pods never become ready

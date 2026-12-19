@@ -6,6 +6,7 @@ import operator
 import os
 import uuid
 import asyncio
+import contextvars
 import json
 import re
 from concurrent.futures import ThreadPoolExecutor
@@ -23,6 +24,7 @@ from langchain_groq import ChatGroq
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 
+import security
 from mcp_client import (
     aviation_mcp_call,
     extract_destination,
@@ -61,7 +63,8 @@ def run_async(coro):
     except RuntimeError:
         return asyncio.run(coro)
     with ThreadPoolExecutor(max_workers=1) as ex:
-        return ex.submit(asyncio.run, coro).result()
+        ctx = contextvars.copy_context()          # keep the calling agent's identity inside the worker thread
+        return ex.submit(ctx.run, asyncio.run, coro).result()
 
 
 def get_database_url() -> str:
@@ -158,17 +161,24 @@ Return strict JSON only, for example:
 User request:
 {query}
 """
-    # Fail open: a temporary model/JSON problem must not block legitimate travel requests.
-    try:
-        raw = _llm_text("You are the input guardrail for a travel-planning application. Return strict JSON only.",
-                        guardrail_prompt)
-        result = _json_from_llm(raw)
-        allowed = bool(result.get("allowed", True))
-        guardrail_reason = str(result.get("reason", "")).strip()
-        llm_calls += 1
-    except Exception as exc:
-        log.warning("Guardrail fallback used: %s", exc)
-        allowed, guardrail_reason = True, "Guardrail validation fallback allowed the request."
+    # Layer 1 (deterministic, no LLM): obvious prompt-injection / jailbreak attempts are blocked even if the model is down.
+    injection = security.screen_user_input(query)
+    if injection:
+        allowed = False
+        guardrail_reason = ("This request looks like an attempt to override the assistant's instructions, so it was "
+                            "blocked. Please ask a travel-planning question.")
+    else:
+        # Layer 2 (LLM): topical guardrail. Fail open: a temporary model/JSON problem must not block legitimate travel requests.
+        try:
+            raw = _llm_text("You are the input guardrail for a travel-planning application. Return strict JSON only.",
+                            guardrail_prompt)
+            result = _json_from_llm(raw)
+            allowed = bool(result.get("allowed", True))
+            guardrail_reason = str(result.get("reason", "")).strip()
+            llm_calls += 1
+        except Exception as exc:
+            log.warning("Guardrail fallback used: %s", exc)
+            allowed, guardrail_reason = True, "Guardrail validation fallback allowed the request."
 
     if not allowed:
         reason = guardrail_reason or (
@@ -277,6 +287,7 @@ Return concise travel guidance. Clearly label anything that is an estimate.
 """
 
 
+@security.agent_scope("flight_agent")
 def flight_agent(state: TravelState):
     query = state["user_query"]
     try:
@@ -288,7 +299,7 @@ def flight_agent(state: TravelState):
             log.warning("Flight web search unavailable: %s", exc)
             search_data = ""
         response = llm.invoke([
-            SystemMessage(content="You are an expert travel flight planner."),
+            SystemMessage(content=security.harden("You are an expert travel flight planner.")),
             HumanMessage(content=FLIGHT_AGENT_PROMPT.format(query=(query + " " + _revision_note(state)).strip(),
                                                             search_data=search_data or "(none)")),
         ])
@@ -304,6 +315,7 @@ def flight_agent(state: TravelState):
 
 
 # ------------------------------------------------------------------ hotel agent
+@security.agent_scope("hotel_agent")
 def hotel_agent(state: TravelState):
     query = f"Best hotels for {state['user_query']} {_revision_note(state)}".strip()
     try:
@@ -320,6 +332,7 @@ def hotel_agent(state: TravelState):
 
 
 # ----------------------------------------------------------------- weather agent
+@security.agent_scope("weather_agent")
 def weather_agent(state: TravelState):
     city = (state.get("trip_constraints") or {}).get("destination") or extract_destination(state["user_query"])
     try:
@@ -366,7 +379,7 @@ Return:
 
 If exact live prices are unavailable, clearly label estimates as approximate.
 """
-    response = llm.invoke([SystemMessage(content="You are a practical travel budget analyst."),
+    response = llm.invoke([SystemMessage(content=security.harden("You are a practical travel budget analyst.")),
                            HumanMessage(content=prompt)])
     return {
         "budget_results": str(response.content),
@@ -411,7 +424,7 @@ Budget Results:
 Make the itinerary practical, budget-aware, and easy to follow.
 Create a clear draft that is ready for human review.
 """
-    response = llm.invoke([SystemMessage(content="You are an expert travel planner."), HumanMessage(content=prompt)])
+    response = llm.invoke([SystemMessage(content=security.harden("You are an expert travel planner.")), HumanMessage(content=prompt)])
     return {
         "itinerary": str(response.content),
         "approval_request": ("Please review the generated draft itinerary. Approve it to create the final "
@@ -546,7 +559,7 @@ Important:
 - Keep the response useful for real travel planning.
 - Incorporate the human feedback when a revision was requested.
 """
-    response = llm.invoke([SystemMessage(content="You are a professional AI travel booking assistant."),
+    response = llm.invoke([SystemMessage(content=security.harden("You are a professional AI travel booking assistant.")),
                            HumanMessage(content=final_prompt)])
     return {
         "final_response": str(response.content),

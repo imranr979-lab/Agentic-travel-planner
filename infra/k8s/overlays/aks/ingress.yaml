@@ -1,0 +1,19 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: travel-planner
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "180"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "180"
+    nginx.ingress.kubernetes.io/proxy-body-size: 64k
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+spec:
+  ingressClassName: webapprouting.kubernetes.azure.com      # AKS application routing add-on
+  rules:
+    - host: travel.example.com                              # replace with your domain
+      http:
+        paths:
+          - {path: /, pathType: Prefix, backend: {service: {name: travel-planner, port: {number: 80}}}}
+  tls:
+    - hosts: [travel.example.com]
+      secretName: travel-planner-tls                        # from Key Vault via the add-on, or cert-manager
