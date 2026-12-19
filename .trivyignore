@@ -1,0 +1,35 @@
+# Reviewed Trivy findings that are accepted on purpose. Each line: ID, expiry, reason. Re-review when the expiry date passes.
+# Everything else (any new HIGH/CRITICAL) still fails the build.
+
+# --- image ---------------------------------------------------------------------------------------------------------------
+# setuptools 70.3.0 copy that remains in the python:3.11-slim base image. The app does not use setuptools at run time
+# (the installed setuptools/wheel are uninstalled in the Dockerfile); the flaw needs setuptools' PackageIndex to fetch from a hostile index.
+CVE-2025-47273 exp:2027-03-31
+
+# --- infra: false positive -----------------------------------------------------------------------------------------------
+# The Grafana Dockerfile sets GF_AUTH_ANONYMOUS_ENABLED=false (anonymous login OFF). Trivy matches the word AUTH and calls it a secret.
+DS-0031 exp:2027-03-31
+
+# --- infra: sandbox defaults chosen on purpose (production switches are documented in docs/DEPLOY_RUNBOOK.md) ---------------
+# AWS: the ALB is the public entry point by design; HTTPS is switched on with certificate_arn (until then the sandbox listener is HTTP).
+AWS-0053 exp:2027-03-31
+AVD-AWS-0053 exp:2027-03-31
+AWS-0054 exp:2027-03-31
+AVD-AWS-0054 exp:2027-03-31
+# AWS: tasks must reach the Groq, Tavily and OpenWeather APIs, so egress is open; lock down with VPC endpoints plus a NAT allow-list in production.
+AWS-0104 exp:2027-03-31
+AVD-AWS-0104 exp:2027-03-31
+# AWS: the alarm topic is unencrypted because CloudWatch cannot publish to a topic encrypted with the AWS-managed key; a customer key with a CloudWatch policy is the production fix.
+AWS-0095 exp:2027-03-31
+AVD-AWS-0095 exp:2027-03-31
+# GCP and Azure: the Kubernetes API endpoint is reachable from any address in the sandbox. Restrict it (authorized networks / API server access profile) before production.
+GCP-0053 exp:2027-03-31
+AVD-GCP-0053 exp:2027-03-31
+AZU-0041 exp:2027-03-31
+AVD-AZU-0041 exp:2027-03-31
+# Azure: Kubernetes RBAC is on by default in AKS; the check only fires because the argument is not written out explicitly.
+AZU-0042 exp:2027-03-31
+AVD-AZU-0042 exp:2027-03-31
+# Throw-away in-cluster Postgres for sandboxes only (never used in production): it needs a writable root filesystem.
+KSV-0014 exp:2027-03-31
+AVD-KSV-0014 exp:2027-03-31
