@@ -7,7 +7,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 
 # build-essential supports packages that require compilation
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# apt-get upgrade pulls the Debian security fixes published after the base image was built (openssl, zstd, shadow)
+RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
     build-essential \
     git \
     curl \
@@ -17,11 +18,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY requirements.txt .
 
 # Install Python dependencies
-COPY requirements-oidc.txt .
+COPY requirements-oidc.txt requirements-cloud.txt ./
 ARG WITH_OIDC=0
+ARG WITH_CLOUD_GUARDRAILS=0
 RUN pip install --no-cache-dir --upgrade pip \
     && pip install --no-cache-dir -r requirements.txt \
-    && if [ "$WITH_OIDC" = "1" ]; then pip install --no-cache-dir -r requirements-oidc.txt; fi
+    && if [ "$WITH_OIDC" = "1" ]; then pip install --no-cache-dir -r requirements-oidc.txt; fi \
+    && if [ "$WITH_CLOUD_GUARDRAILS" = "1" ]; then pip install --no-cache-dir -r requirements-cloud.txt; fi \
+    && pip uninstall -y setuptools wheel   # build tools are not needed at run time; their vendored copies carry HIGH CVEs
 
 # Copy the complete project
 COPY . .
