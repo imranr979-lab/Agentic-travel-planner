@@ -232,3 +232,11 @@ tf.plan
 *.tfvars
 !*.tfvars.example
 .terraform/
+
+# QA tool output
+evals/results/qa_latest.json
+evals/results/qa-cases.jsonl
+qa-junit.xml
+
+.venv312/
+.venv/

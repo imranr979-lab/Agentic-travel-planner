@@ -1,0 +1,33 @@
+name: qa-tools
+on:
+  pull_request:
+    paths: ["evals/**", "guardrail_providers.py", "backend.py", "tests/**", "requirements-qa.txt", ".github/workflows/qa.yml"]
+  workflow_dispatch:
+
+jobs:
+  qa:                              # no secrets, no network calls to model or SaaS providers
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -r requirements.txt -r requirements-qa.txt pytest
+      - name: Unit tests (guardrail providers with mocked clients, QA adapters)
+        run: python -m pytest tests/test_guardrail_providers.py tests/test_qa_adapters.py -q --junitxml=qa-junit.xml
+      - name: Score the offline cases with DeepEval, RAGAS and Opik heuristics (mock mode, no judge)
+        run: python -m evals.qa --mode mock --adapters deepeval,ragas,opik --judge none --export qa-cases.jsonl
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qa-results
+          path: |
+            qa-junit.xml
+            qa-cases.jsonl
+            evals/results/qa_latest.json
+
+      # Optional: send the JUnit file to a test-management tool. Not enabled: needs an account and a secret, and the
+      # TestQuality CLI command below is copied from its documentation, not run from this repository.
+      #   - run: |
+      #       # download the Linux CLI from https://cli.testquality.com/ , then:
+      #       ./testquality-linux login "$TQ_USER" "$TQ_PASSWORD" --save
+      #       ./testquality-linux upload_test_run 'qa-junit.xml' --project_name=travel-planner --plan_name=qa
+      #     env: { TQ_USER: "${{ secrets.TESTQUALITY_USER }}", TQ_PASSWORD: "${{ secrets.TESTQUALITY_PASSWORD }}" }
