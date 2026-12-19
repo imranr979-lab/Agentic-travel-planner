@@ -5,3 +5,4 @@ alarm_email = "you@example.com"
 sandbox     = true
 # certificate_arn = ""   # empty = HTTP-only sandbox (no domain needed)
 # image           = "<account-id>.dkr.ecr.us-east-2.amazonaws.com/travel-planner:v1"   # set after you push the image
+enable_bedrock_guardrail = false   # true creates a Bedrock guardrail (costs per text unit); see wiki/QA-and-Guardrails.md

@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 
 import auth
 import backend
+import guardrail_providers
 import observability
 import security
 from backend import resume_travel_agent, run_travel_agent
@@ -221,7 +222,7 @@ def _db_ok() -> bool:
 def readiness():
     """Readiness (route traffic here?). /health is liveness only: it never touches dependencies, so a database blip
     cannot make the orchestrator restart healthy containers. Reports names of problems, never values."""
-    problems = security.config_problems() + auth.config_problems()
+    problems = security.config_problems() + auth.config_problems() + guardrail_providers.config_problems()
     if not _db_ok():
         problems.append({"name": "database", "problem": "checkpointer database not reachable"})
     if problems:

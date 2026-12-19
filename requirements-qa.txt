@@ -1,0 +1,9 @@
+# Optional evaluation / LLM-tracing tools. Install with:  pip install -r requirements.txt -r requirements-qa.txt
+# None of these is needed to run the app. Pins are the versions the adapters were tested against.
+deepeval==4.3.7
+ragas==0.4.4
+opik==2.5.6
+arize-phoenix-otel==0.17.3
+openinference-instrumentation-langchain==0.1.94
+trulens-core==2.17.2
+trulens-apps-langgraph==2.17.2

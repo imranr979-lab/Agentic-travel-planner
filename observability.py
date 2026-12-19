@@ -145,7 +145,7 @@ def setup_tracing(app=None) -> bool:
     """Enable OTLP/HTTP tracing when OTEL_EXPORTER_OTLP_ENDPOINT is set. Returns True if enabled."""
     global _tracer
     endpoint = os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT")
-    if not endpoint:
+    if not endpoint and not os.getenv("PHOENIX_COLLECTOR_ENDPOINT"):
         return False
     try:
         from opentelemetry import trace
@@ -157,7 +157,13 @@ def setup_tracing(app=None) -> bool:
         log.warning("OTEL endpoint set but OpenTelemetry packages are missing: %s", exc)
         return False
     provider = TracerProvider(resource=Resource.create({"service.name": os.getenv("OTEL_SERVICE_NAME", "travel-planner")}))
-    provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter()))   # endpoint/headers from OTEL_* env vars
+    if endpoint:
+        provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter()))   # endpoint/headers from OTEL_* env vars
+    try:                                                                       # optional LLM trace UI (off unless configured)
+        from evals.qa import tracing as qa_tracing
+        qa_tracing.attach_phoenix(provider)
+    except Exception as exc:
+        log.warning("LLM trace backend not attached: %s", exc)
     trace.set_tracer_provider(provider)
     _tracer = trace.get_tracer("travel_planner")
     if app is not None:

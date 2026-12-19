@@ -24,7 +24,9 @@ from langchain_groq import ChatGroq
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 
+import guardrail_providers
 import security
+from evals.qa import tracing as qa_tracing
 from mcp_client import (
     aviation_mcp_call,
     extract_destination,
@@ -162,11 +164,12 @@ User request:
 {query}
 """
     # Layer 1 (deterministic, no LLM): obvious prompt-injection / jailbreak attempts are blocked even if the model is down.
-    injection = security.screen_user_input(query)
-    if injection:
+    # Layer 1b (optional): cloud-native content safety (Bedrock Guardrails / Azure AI Content Safety / Model Armor),
+    # selected with GUARDRAIL_PROVIDER. Local rules run first inside the chain.
+    verdict = guardrail_providers.check_input(query)
+    if not verdict.allowed:
         allowed = False
-        guardrail_reason = ("This request looks like an attempt to override the assistant's instructions, so it was "
-                            "blocked. Please ask a travel-planning question.")
+        guardrail_reason = verdict.message
     else:
         # Layer 2 (LLM): topical guardrail. Fail open: a temporary model/JSON problem must not block legitimate travel requests.
         try:
@@ -561,8 +564,14 @@ Important:
 """
     response = llm.invoke([SystemMessage(content=security.harden("You are a professional AI travel booking assistant.")),
                            HumanMessage(content=final_prompt)])
+    answer = str(response.content)
+    out = guardrail_providers.check_output(answer)          # output guardrail: mask/redact or replace an unsafe answer
+    if not out.allowed:
+        answer = out.message
+    elif out.text is not None:
+        answer = out.text
     return {
-        "final_response": str(response.content),
+        "final_response": answer,
         "messages": [response],
         "llm_calls": state.get("llm_calls", 0) + 1,
     }
@@ -726,7 +735,7 @@ def _serialize_result(result: dict[str, Any], thread_id: str, config: dict[str, 
 def run_travel_agent(user_input: str, thread_id: str | None = None):
     """Start a new plan; the graph runs until the human-approval step and pauses there."""
     thread_id = thread_id or f"user_{uuid.uuid4().hex}"
-    config = {"configurable": {"thread_id": thread_id}}
+    config = {"configurable": {"thread_id": thread_id}, "callbacks": qa_tracing.callbacks()}
     result = travel_graph.invoke(
         {
             "messages": [HumanMessage(content=user_input)],
@@ -756,7 +765,7 @@ def resume_travel_agent(thread_id: str, approved: bool, feedback: str = ""):
     """Resume after the human review (approve, or request changes with feedback)."""
     if not thread_id:
         raise ValueError("thread_id is required to resume a travel plan.")
-    config = {"configurable": {"thread_id": thread_id}}
+    config = {"configurable": {"thread_id": thread_id}, "callbacks": qa_tracing.callbacks()}
     result = travel_graph.invoke(
         Command(resume={"approved": approved, "feedback": (feedback or "").strip()}),
         config=config,

@@ -13,5 +13,6 @@
 - [Deployment on Google Cloud](Deployment-on-GCP)
 - [Deployment on Azure](Deployment-on-Azure)
 - [Security](Security)
+- [QA Tools and Cloud Guardrails](QA-and-Guardrails)
 - [Scalability and Reliability](Scalability-and-Reliability)
 - [Troubleshooting](Troubleshooting)

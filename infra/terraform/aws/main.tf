@@ -325,7 +325,7 @@ resource "aws_ecs_task_definition" "app" {
       essential    = true
       portMappings = [{ containerPort = 8000 }]
       stopTimeout  = 35 # uvicorn --timeout-graceful-shutdown 30: let in-flight plans finish before SIGKILL
-      environment = [
+      environment = concat([
         { name = "APP_ENV", value = "production" }, # hides /docs and /openapi.json
         { name = "LOG_FORMAT", value = "json" },    # one JSON object per line with request_id and trace_id
         { name = "MAX_REVISIONS", value = var.max_revisions },
@@ -340,7 +340,7 @@ resource "aws_ecs_task_definition" "app" {
         { name = "AUTH_MODE", value = var.auth_mode },
         { name = "OIDC_ISSUER", value = var.oidc_issuer },
         { name = "OIDC_AUDIENCE", value = var.oidc_audience },
-      ]
+      ], local.guardrail_env)
       secrets = concat(
         [for k, s in aws_secretsmanager_secret.api : { name = k, valueFrom = s.arn }],
         [{ name = "DATABASE_URL", valueFrom = aws_secretsmanager_secret.database_url.arn }]
