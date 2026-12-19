@@ -30,4 +30,6 @@ jobs:
       - name: OpenTelemetry collector config
         run: docker run --rm -v "$PWD/infra/observability/otel-collector.yaml:/c.yaml" otel/opentelemetry-collector-contrib:0.116.1 validate --config=/c.yaml
       - name: Compose file parses
-        run: docker compose -f docker-compose.observability.yml config -q
+        run: |
+          touch .env   # .env is git-ignored (holds real keys); an empty one is enough to parse the file
+          docker compose -f docker-compose.observability.yml config -q
