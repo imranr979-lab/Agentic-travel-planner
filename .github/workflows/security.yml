@@ -26,7 +26,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker build -t travel-planner:ci .
-      - uses: aquasecurity/trivy-action@0.28.0
+      - uses: aquasecurity/trivy-action@0.35.0
         with: { image-ref: "travel-planner:ci", severity: "CRITICAL,HIGH", ignore-unfixed: true, exit-code: "1" }
       - uses: anchore/sbom-action@v0           # software bill of materials, attached as a build artifact
         with: { image: "travel-planner:ci", format: spdx-json, artifact-name: sbom.spdx.json }
@@ -34,5 +34,5 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: aquasecurity/trivy-action@0.28.0
+      - uses: aquasecurity/trivy-action@0.35.0
         with: { scan-type: config, scan-ref: infra, severity: "CRITICAL,HIGH", exit-code: "1" }
