@@ -23,6 +23,7 @@ none of the three cloud providers has been called against a live account from th
 """
 from __future__ import annotations
 
+import importlib.util
 import logging
 import os
 import time
@@ -330,6 +331,16 @@ def config_problems(env: dict[str, str] | None = None) -> list[dict[str, str]]:
     need = {"bedrock": ["BEDROCK_GUARDRAIL_ID"], "azure": ["AZURE_CONTENT_SAFETY_ENDPOINT"],
             "modelarmor": ["MODEL_ARMOR_TEMPLATE"]}
     out = [{"name": "GUARDRAIL_PROVIDER", "problem": f"unknown provider '{n}'"} for n in names if n not in _REGISTRY]
+    sdk = {"bedrock": "boto3", "azure": "azure.identity", "modelarmor": "google.auth"}
+    for n in names:
+        mod = sdk.get(n)
+        if mod and not (n == "azure" and (env.get("AZURE_CONTENT_SAFETY_KEY") or "").strip()):
+            try:
+                found = importlib.util.find_spec(mod) is not None
+            except (ImportError, ValueError):
+                found = False
+            if not found:      # without the SDK the provider errors on every call and (fail open) screening silently stops
+                out.append({"name": mod, "problem": f"Python package missing; required by GUARDRAIL_PROVIDER={n} (build with WITH_CLOUD_GUARDRAILS=1)"})
     for n in names:
         for var in need.get(n, []):
             if not (env.get(var) or "").strip():

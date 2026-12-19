@@ -51,12 +51,24 @@ def test_local_allows_travel_question():
     assert gp.check_input("Plan 3 days in Rome").allowed
 
 
-def test_unknown_provider_ignored_but_reported():
-    assert gp.configured_names() == ["local"] or True
+@pytest.fixture
+def sdks_present(monkeypatch):
+    real = gp.importlib.util.find_spec
+    monkeypatch.setattr(gp.importlib.util, "find_spec", lambda name, *a, **k: object() if name in ("boto3", "azure.identity", "google.auth") else real(name, *a, **k))
+
+
+def test_unknown_provider_ignored_but_reported(sdks_present):
     probs = gp.config_problems({"GUARDRAIL_PROVIDER": "local,nope,bedrock"})
     names = {p["name"] for p in probs}
     assert names == {"GUARDRAIL_PROVIDER", "BEDROCK_GUARDRAIL_ID"}
     assert gp.config_problems({"GUARDRAIL_PROVIDER": "azure", "AZURE_CONTENT_SAFETY_ENDPOINT": "https://x"}) == []
+
+
+def test_missing_cloud_sdk_is_reported_by_ready(monkeypatch):
+    real = gp.importlib.util.find_spec
+    monkeypatch.setattr(gp.importlib.util, "find_spec", lambda name, *a, **k: None if name == "boto3" else real(name, *a, **k))
+    probs = gp.config_problems({"GUARDRAIL_PROVIDER": "bedrock", "BEDROCK_GUARDRAIL_ID": "abc"})
+    assert [p["name"] for p in probs] == ["boto3"] and "WITH_CLOUD_GUARDRAILS" in probs[0]["problem"]
 
 
 # ---------------------------------------------------------------- Bedrock
