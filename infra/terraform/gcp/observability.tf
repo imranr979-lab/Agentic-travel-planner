@@ -7,6 +7,11 @@ variable "app_domain" {
   default     = ""
 }
 
+variable "enable_promql_alerts" {
+  description = "Cloud Monitoring rejects PromQL alerts on metrics that do not exist yet. Set false for the first apply, deploy the app (so Managed Prometheus ingests travel_* metrics), then set true and apply again"
+  default     = true
+}
+
 resource "google_monitoring_notification_channel" "email" {
   display_name = "${var.name} alerts"
   type         = "email"
@@ -44,7 +49,7 @@ locals {
   }
 }
 resource "google_monitoring_alert_policy" "promql" {
-  for_each              = local.promql_alerts
+  for_each              = var.enable_promql_alerts ? local.promql_alerts : {}
   display_name          = each.value.display
   combiner              = "OR"
   notification_channels = [google_monitoring_notification_channel.email.id]
