@@ -98,6 +98,7 @@
   // ---- Markdown rendering (small, escaped, no dependencies) ----------------
   function inline(s) {
     return s
+      .replace(/&lt;br\s*\/?&gt;/gi, "<br>")   // models put <br> in table cells; text is already escaped, so only this exact tag is restored
       .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
       .replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>")
       .replace(/`([^`]+)`/g, "<code>$1</code>")
