@@ -144,6 +144,25 @@ def _revision_note(state: TravelState) -> str:
     return ""
 
 
+def _today_note() -> str:
+    """Real calendar context so the model resolves 'next month' and weekdays correctly."""
+    from datetime import date, timedelta
+    d = date.today()
+    nxt = (d.replace(day=1) + timedelta(days=32)).replace(day=1)
+    return (f"Today is {d:%A, %B %d, %Y}. 'Next month' means {nxt:%B %Y}. "
+            "Use only real calendar dates; if you name a weekday for a date it must match the real calendar for that year, "
+            "otherwise give the date without a weekday. Do not use dates in the past.")
+
+
+def _length_notice(response) -> str:
+    """If the model stopped because it hit the output limit, say so instead of showing a silently cut-off plan."""
+    meta = getattr(response, "response_metadata", None) or {}
+    if str(meta.get("finish_reason", "")).lower() == "length":
+        log.warning("LLM output was cut off by the length limit")
+        return "\n\n_Note: this draft was cut off by the model's length limit. Use **Request changes** to regenerate a shorter version._"
+    return ""
+
+
 # ------------------------------------------------- supervisor + input guardrail
 def supervisor_agent(state: TravelState):
     query = state["user_query"]
@@ -224,6 +243,8 @@ Return strict JSON only using this schema:
   }},
   "reasoning": ""
 }}
+
+{_today_note()}
 
 User request:
 {query}
@@ -405,6 +426,8 @@ Previous draft:
     prompt = f"""
 Create a complete travel itinerary.
 
+{_today_note()}
+
 User Query:
 {state['user_query']}
 
@@ -429,7 +452,7 @@ Create a clear draft that is ready for human review.
 """
     response = llm.invoke([SystemMessage(content=security.harden("You are an expert travel planner.")), HumanMessage(content=prompt)])
     return {
-        "itinerary": str(response.content),
+        "itinerary": str(response.content) + _length_notice(response),
         "approval_request": ("Please review the generated draft itinerary. Approve it to create the final "
                              "polished plan, or provide feedback for revision."),
         "messages": [AIMessage(content="Draft itinerary created for human review.")],
@@ -522,6 +545,8 @@ def final_agent(state: TravelState):
     final_prompt = f"""
 Generate the final travel response for the user.
 
+{_today_note()}
+
 Human Review:
 {review_instruction}
 
@@ -564,7 +589,7 @@ Important:
 """
     response = llm.invoke([SystemMessage(content=security.harden("You are a professional AI travel booking assistant.")),
                            HumanMessage(content=final_prompt)])
-    answer = str(response.content)
+    answer = str(response.content) + _length_notice(response)
     out = guardrail_providers.check_output(answer)          # output guardrail: mask/redact or replace an unsafe answer
     if not out.allowed:
         answer = out.message
