@@ -193,3 +193,5 @@ kbd{font:600 11.5px var(--mono);background:#fff;border:1px solid var(--line-2);b
   .card{box-shadow:none;border:0;padding:0}
   .plan{margin-top:8px}
 }
+
+.plan blockquote{margin:14px 0;padding:10px 16px;border-left:4px solid #f59e0b;background:#fffbeb;border-radius:8px;color:#78350f}

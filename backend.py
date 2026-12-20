@@ -82,8 +82,13 @@ GROQ_API_KEY = os.getenv("GROQ_API_KEY")
 if not GROQ_API_KEY:
     raise ValueError("GROQ_API_KEY is missing. Please add it to your .env file.")
 
+_llm_extra = {}
+if os.getenv("GROQ_MAX_TOKENS"):
+    _llm_extra["max_tokens"] = int(os.environ["GROQ_MAX_TOKENS"])
+if os.getenv("GROQ_REASONING_EFFORT"):      # low | medium | high (reasoning tokens count against the output limit)
+    _llm_extra["reasoning_effort"] = os.environ["GROQ_REASONING_EFFORT"]
 llm = ChatGroq(model=os.getenv("GROQ_MODEL", "openai/gpt-oss-120b"), api_key=GROQ_API_KEY,
-               max_retries=8, timeout=120)
+               max_retries=8, timeout=120, **_llm_extra)
 
 
 # -------------------------------------------------------------------- state
@@ -159,8 +164,15 @@ def _length_notice(response) -> str:
     meta = getattr(response, "response_metadata", None) or {}
     if str(meta.get("finish_reason", "")).lower() == "length":
         log.warning("LLM output was cut off by the length limit")
-        return "\n\n_Note: this draft was cut off by the model's length limit. Use **Request changes** to regenerate a shorter version._"
+        return "\n\n> ⚠️ **Note:** this draft was cut off by the model's length limit. Use **Request changes** to regenerate a shorter version."
     return ""
+
+
+_CONSISTENCY_RULES = """Quality rules:
+- Dates must be internally consistent: an arrival date is the departure date plus the flight duration (a 14 h flight cannot take 12 days). Use flight numbers and times only if they appear in the data above; otherwise describe them as typical and do not invent flight numbers.
+- Make every day feasible: on the departure day allow at least 3 hours at the airport plus realistic transit time, and do not plan sightseeing that makes the flight impossible.
+- Use one consistent flight cost (the round-trip total) in every table, matching the budget.
+- Keep the whole answer under about 900 words with compact tables so it is not cut off."""
 
 
 # ------------------------------------------------- supervisor + input guardrail
@@ -449,6 +461,8 @@ Budget Results:
 {revision_block}
 Make the itinerary practical, budget-aware, and easy to follow.
 Create a clear draft that is ready for human review.
+
+{_CONSISTENCY_RULES}
 """
     response = llm.invoke([SystemMessage(content=security.harden("You are an expert travel planner.")), HumanMessage(content=prompt)])
     return {
@@ -586,6 +600,8 @@ Important:
 - Include weather-based travel advice.
 - Keep the response useful for real travel planning.
 - Incorporate the human feedback when a revision was requested.
+
+{_CONSISTENCY_RULES}
 """
     response = llm.invoke([SystemMessage(content=security.harden("You are a professional AI travel booking assistant.")),
                            HumanMessage(content=final_prompt)])
