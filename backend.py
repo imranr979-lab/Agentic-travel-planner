@@ -22,6 +22,7 @@ os.environ.setdefault("REQUESTS_CA_BUNDLE", certifi.where())
 from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, SystemMessage
 from langchain_groq import ChatGroq
 from text_fixes import fix_weekdays
+from agent_scope import narrow_agents, scope_note
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 
@@ -254,7 +255,7 @@ Available agents:
 
 Return strict JSON only using this schema:
 {{
-  "selected_agents": ["flight_agent", "hotel_agent", "weather_agent", "budget_agent", "itinerary_agent"],
+  "selected_agents": ["names chosen from the list above"],
   "trip_constraints": {{
     "destination": "",
     "origin": "",
@@ -265,6 +266,8 @@ Return strict JSON only using this schema:
   }},
   "reasoning": ""
 }}
+
+Select ONLY the agents the request actually asks for. A request about weather alone is [weather_agent, itinerary_agent]; flights alone is [flight_agent, itinerary_agent]; only a request for a whole trip plan gets all five.
 
 {_today_note()}
 
@@ -278,6 +281,7 @@ User request:
         selected = [a for a in AGENT_ORDER if a in requested and a in KNOWN_AGENTS]
         if "itinerary_agent" not in selected:          # always integrate the results
             selected.append("itinerary_agent")
+        selected = narrow_agents(query, selected)
 
         constraints = _empty_constraints()
         parsed_constraints = parsed.get("trip_constraints", {})
@@ -446,7 +450,8 @@ Previous draft:
 {clip(state.get('itinerary', ''), 3000)}
 """
     prompt = f"""
-Create a complete travel itinerary.
+Create a travel itinerary or answer, scoped to the request.
+{scope_note(state['user_query'], state.get('selected_agents', []))}
 
 {_today_note()}
 
@@ -595,6 +600,7 @@ Budget Analysis:
 Itinerary:
 {clip(state.get('itinerary', ''), 3000)}
 
+{scope_note(state['user_query'], state.get('selected_agents', []))}
 Format the final answer professionally using these sections:
 1. Trip Summary
 2. Flight Information

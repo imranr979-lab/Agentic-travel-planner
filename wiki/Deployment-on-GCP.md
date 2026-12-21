@@ -1,6 +1,6 @@
 # Deployment on Google Cloud (GKE Autopilot)
 
-> **Status: written and statically checked only, never applied.** Formatting, Kubernetes schemas (kubeconform) and Terraform references were checked offline. Expect to fix small things on first `terraform validate` / `apply`. Use a **sandbox project** and destroy the same day.
+> **Status: applied once in a sandbox project on 2026-12-20 and destroyed the same day** (see the lessons at the end for what was and was not verified). Use a **sandbox project** and destroy the same day.
 
 Files: `infra/terraform/gcp/`, `infra/k8s/base`, `infra/k8s/overlays/gke`.
 
@@ -54,7 +54,7 @@ cd ..\..\k8s\overlays\gke
 kubectl apply -k .
 kubectl -n travel-planner rollout status deploy/travel-planner
 ```
-The `PodMonitoring` reads `METRICS_TOKEN` from `travel-planner-secrets`; `rbac.yaml` lets Google's collector read that one secret (verify the `gmp-system` service account name on your cluster).
+The `PodMonitoring` reads `METRICS_TOKEN` from `travel-planner-secrets`; `rbac.yaml` lets Google's collector read that one secret (on GKE the collector's service account is in `gke-gmp-system`; token-authenticated scraping was not verified on GKE, see the lessons below).
 
 No cloud budget for Cloud SQL? Use the throw-away in-cluster database: `kubectl apply -k ..\sandbox-db` after creating `travel-planner-db` (see the file header) and point `DATABASE_URL` at `postgres.travel-planner.svc`.
 
@@ -81,3 +81,29 @@ kubectl delete -k infra\k8s\overlays\gke
 cd infra\terraform\gcp; terraform destroy
 gcloud container clusters list; gcloud sql instances list; gcloud compute addresses list
 ```
+
+<!-- gcp-lessons-2026-12 -->
+## Lessons from the first sandbox run (2026-12-20)
+
+Applied once in a throw-away project and destroyed the same day. Results:
+
+- **Verified:** 46 Terraform resources, pods 2/2, `/health` and `/ready`, Managed Prometheus ingestion, the dashboard, Cloud Trace spans, Cloud Logging, three alert policies, Model Armor blocking a malicious URL (`malicious_uris`), Cloud Armor returning 403 for XSS and SQLi.
+- **Not verified:** token-authenticated scraping on GKE (the collector could not read the Secret; the sandbox scraped `/metrics` with `METRICS_TOKEN` unset), the `travel_load_shed_total` and `travel_tool_denied_total` alert policies (those metrics were never emitted, so Cloud Monitoring rejected the policies), HTTPS and a managed certificate with a real domain.
+
+Fixes this run produced (all in the repo now):
+
+1. The overlay sets `namespace: travel-planner`. Without it the NetworkPolicies and PodMonitoring land in `default`.
+2. `metadata-egress.yaml` allows the GKE metadata server (169.254.169.254:80 and 169.254.169.252:988) under default-deny. Symptom without it: the otel-collector sidecar crash-loops with `no project set`.
+3. `.dockerignore` excludes `.env*`, `.venv*`, `.git`, Terraform state and tfvars. A `.env` baked into an image is read by `load_dotenv()` at start-up (symptom: `/metrics` returned 401 although the Secret had no token).
+4. The managed collector runs in `gke-gmp-system` (not `gmp-system`).
+5. Cloud Armor rule order: the first matching rule wins, so the WAF rule (500) comes before the catch-all throttle (1000). With the WAF at 2000, XSS and SQLi returned 200.
+6. PromQL alert policies need the metric to exist: apply once with `-var enable_promql_alerts=false`, send traffic, then enable.
+
+Operational notes:
+
+- **Model Armor test:** set `GUARDRAIL_PROVIDER=local,modelarmor` and `MODEL_ARMOR_TEMPLATE=$(terraform output -raw model_armor_template)`, then ask for a plan that includes `http://testsafebrowsing.appspot.com/s/malware.html`.
+- **Public test of Cloud Armor:** add a priority-100 rule `!inIpRange(origin.ip, 'YOUR_IP/32')` with action `deny-403`. Internet scanners found the load balancer within minutes.
+- **Teardown order:** delete the Ingress and wait until `gcloud compute forwarding-rules list` and `gcloud compute backend-services list` are empty; then `kubectl delete -k infra/k8s/overlays/gke`; then `terraform destroy`.
+- **Service-networking error** (`Producer services ... are still using this connection`) can persist for hours after Cloud SQL is deleted. Fix: `gcloud compute networks peerings delete servicenetworking-googleapis-com --network=travel-planner`, then `terraform state rm google_service_networking_connection.sql`, then rerun the destroy. Cloud SQL instance names cannot be reused for about a week.
+- **PowerShell:** quote Terraform flags that contain a dot (`"-target=google_project_service.modelarmor"`); avoid inner double quotes in native-command arguments (use `kubectl --% ...`); pass `--build-arg WITH_CLOUD_GUARDRAILS=1` literally to `docker build`.
+- **Generate `METRICS_TOKEN`:** `$b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); $metrics = -join ($b | % { $_.ToString('x2') })`

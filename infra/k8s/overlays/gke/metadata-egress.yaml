@@ -1,0 +1,16 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-gke-metadata
+spec:
+  podSelector:
+    matchLabels: {app: travel-planner}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock: {cidr: 169.254.169.254/32}
+      ports: [{port: 80, protocol: TCP}]
+    - to:
+        - ipBlock: {cidr: 169.254.169.252/32}
+      ports: [{port: 988, protocol: TCP}]
+

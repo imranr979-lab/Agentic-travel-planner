@@ -5,3 +5,15 @@ venv/
 ENV/
 env.bak/
 venv.bak/
+.env
+.env.*
+.venv*
+.git
+__pycache__
+*.tfstate*
+terraform.tfvars
+tf.plan
+**/.terraform
+secrets/
+body*.json
+evidence-*.txt

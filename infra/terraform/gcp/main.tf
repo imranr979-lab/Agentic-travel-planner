@@ -258,6 +258,8 @@ resource "google_project_iam_member" "ci" {
 resource "google_compute_security_policy" "armor" {
   count = local.armor ? 1 : 0
   name  = "${var.name}-armor"
+  # The first matching rule wins and the throttle rule matches every request (conform = allow),
+  # so the WAF rule must have a lower priority number or it is never reached (seen live: XSS/SQLi returned 200).
   rule {
     action   = "throttle"
     priority = 1000
@@ -279,7 +281,7 @@ resource "google_compute_security_policy" "armor" {
   }
   rule {
     action   = "deny(403)"
-    priority = 2000
+    priority = 500 # lower number = evaluated first; must come before the catch-all throttle
     match {
       expr {
         expression = "evaluatePreconfiguredWaf('xss-v33-stable') || evaluatePreconfiguredWaf('sqli-v33-stable')"
