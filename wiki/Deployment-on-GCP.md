@@ -40,7 +40,7 @@ docker push "${repo}:v1"
 gcloud container clusters get-credentials travel-planner --region us-east4
 kubectl create namespace travel-planner
 function Read-Plain($p){ $s = Read-Host $p -AsSecureString; [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($s)) }
-$metrics = -join ((48..57)+(97..102) | Get-Random -Count 64 | ForEach-Object {[char]$_})
+$b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); $metrics = -join ($b | % { $_.ToString('x2') })
 $dbpw    = terraform output -raw db_password
 kubectl -n travel-planner create secret generic travel-planner-secrets `
   --from-literal=GROQ_API_KEY="$(Read-Plain 'GROQ_API_KEY')" `

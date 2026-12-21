@@ -1,0 +1,20 @@
+# Sandbox variant of the aks overlay: ingress through Application Gateway + WAF (AGIC) and a smaller footprint
+# so it schedules on two Standard_D2s_v6 nodes (free-trial quota is 4 vCPUs).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: travel-planner
+resources:
+  - ../aks
+  - ingress-waf.yaml
+patches:
+  - target: {kind: Ingress, name: travel-planner}   # the nginx Ingress; this variant uses ingress-waf.yaml
+    patch: |-
+      $patch: delete
+      apiVersion: networking.k8s.io/v1
+      kind: Ingress
+      metadata: {name: travel-planner}
+  - target: {kind: HorizontalPodAutoscaler, name: travel-planner}
+    patch: |-
+      - op: replace
+        path: /spec/maxReplicas
+        value: 3
