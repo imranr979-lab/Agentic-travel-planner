@@ -98,9 +98,11 @@
   // ---- Markdown rendering (small, escaped, no dependencies) ----------------
   function inline(s) {
     return s
+      .replace(/\\([*_`#>|\[\]()\\])/g, (m, c) => `&#${c.charCodeAt(0)};`)   // \* becomes a plain *
       .replace(/&lt;br\s*\/?&gt;/gi, "<br>")   // models put <br> in table cells; text is already escaped, so only this exact tag is restored
       .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
       .replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>")
+      .replace(/(^|[^\w])_([^_\n]+)_(?![\w])/g, "$1<em>$2</em>")   // _italic_, but not snake_case words
       .replace(/`([^`]+)`/g, "<code>$1</code>")
       .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
   }
@@ -122,6 +124,11 @@
         while (i < lines.length && lines[i].includes("|") && lines[i].trim()) rows.push(cells(lines[i++])); i--;
         out.push(`<div class="table-wrap"><table><thead><tr>${head.map((h) => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`);
         continue;
+      }
+      if ((m = line.match(/^\s*&gt;\s?(.*)$/))) {   // blockquote (text is already escaped, so > arrives as &gt;)
+        flushPara(); closeList(); const q = [m[1]];
+        while (i + 1 < lines.length && /^\s*&gt;/.test(lines[i + 1])) q.push(lines[++i].replace(/^\s*&gt;\s?/, ""));
+        out.push(`<blockquote>${inline(q.join(" "))}</blockquote>`); continue;
       }
       if ((m = line.match(/^\s*[-*•]\s+(.*)$/))) { flushPara(); if (list !== "ul") { closeList(); out.push("<ul>"); list = "ul"; } out.push(`<li>${inline(m[1])}</li>`); continue; }
       if ((m = line.match(/^\s*\d+[.)]\s+(.*)$/))) { flushPara(); if (list !== "ol") { closeList(); out.push("<ol>"); list = "ol"; } out.push(`<li>${inline(m[1])}</li>`); continue; }

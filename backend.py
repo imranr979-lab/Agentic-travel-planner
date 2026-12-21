@@ -21,6 +21,7 @@ os.environ.setdefault("REQUESTS_CA_BUNDLE", certifi.where())
 
 from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, SystemMessage
 from langchain_groq import ChatGroq
+from text_fixes import fix_weekdays
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 
@@ -82,8 +83,13 @@ GROQ_API_KEY = os.getenv("GROQ_API_KEY")
 if not GROQ_API_KEY:
     raise ValueError("GROQ_API_KEY is missing. Please add it to your .env file.")
 
+_llm_extra = {}
+if os.getenv("GROQ_MAX_TOKENS"):
+    _llm_extra["max_tokens"] = int(os.environ["GROQ_MAX_TOKENS"])
+if os.getenv("GROQ_REASONING_EFFORT"):      # low | medium | high (reasoning tokens count against the output limit)
+    _llm_extra["reasoning_effort"] = os.environ["GROQ_REASONING_EFFORT"]
 llm = ChatGroq(model=os.getenv("GROQ_MODEL", "openai/gpt-oss-120b"), api_key=GROQ_API_KEY,
-               max_retries=8, timeout=120)
+               max_retries=8, timeout=120, **_llm_extra)
 
 
 # -------------------------------------------------------------------- state
@@ -145,13 +151,18 @@ def _revision_note(state: TravelState) -> str:
 
 
 def _today_note() -> str:
-    """Real calendar context so the model resolves 'next month' and weekdays correctly."""
+    """Real calendar context so the model uses correct dates and weekdays."""
     from datetime import date, timedelta
     d = date.today()
     nxt = (d.replace(day=1) + timedelta(days=32)).replace(day=1)
+    days, cur = [], nxt
+    while cur.month == nxt.month:
+        days.append(f"{cur:%a} {cur.day}")
+        cur += timedelta(days=1)
     return (f"Today is {d:%A, %B %d, %Y}. 'Next month' means {nxt:%B %Y}. "
-            "Use only real calendar dates; if you name a weekday for a date it must match the real calendar for that year, "
-            "otherwise give the date without a weekday. Do not use dates in the past.")
+            f"Calendar for {nxt:%B %Y} (use exactly these weekdays): {', '.join(days)}. "
+            "Write every date like 'Tue 12 Jan 2027'. Use only real calendar dates and never a date in the past; "
+            "if you are unsure of a weekday, give the date without one.")
 
 
 def _length_notice(response) -> str:
@@ -159,8 +170,19 @@ def _length_notice(response) -> str:
     meta = getattr(response, "response_metadata", None) or {}
     if str(meta.get("finish_reason", "")).lower() == "length":
         log.warning("LLM output was cut off by the length limit")
-        return "\n\n_Note: this draft was cut off by the model's length limit. Use **Request changes** to regenerate a shorter version._"
+        return "\n\n> ⚠️ **Note:** this draft was cut off by the model's length limit. Use **Request changes** to regenerate a shorter version."
     return ""
+
+
+_CONSISTENCY_RULES = """Quality rules:
+- Dates must be internally consistent: an arrival date is the departure date plus the flight duration (a 14 h flight cannot take 12 days). Use flight numbers and times only if they appear in the data above; otherwise describe them as typical and do not invent flight numbers.
+- Make every day feasible: on the departure day allow at least 3 hours at the airport plus realistic transit time, and do not plan sightseeing that makes the flight impossible. If the flight leaves before noon, plan no sightseeing or shopping that day.
+- Use one consistent flight cost (the round-trip total) in every table, matching the budget.
+- State how many travellers the plan is for. If the user did not say, assume 1 traveller and say so.
+- Only say that a pass or ticket covers a service if the data above says so; otherwise say to check coverage.
+- Use the real year consistently in every date, including the return flight, and write dates like 'Tue 12 Jan 2027'.
+- Use one yen-to-dollar rate throughout and state it once; do not mix rates.
+- Keep the whole answer under about 900 words with compact tables so it is not cut off."""
 
 
 # ------------------------------------------------- supervisor + input guardrail
@@ -449,10 +471,12 @@ Budget Results:
 {revision_block}
 Make the itinerary practical, budget-aware, and easy to follow.
 Create a clear draft that is ready for human review.
+
+{_CONSISTENCY_RULES}
 """
     response = llm.invoke([SystemMessage(content=security.harden("You are an expert travel planner.")), HumanMessage(content=prompt)])
     return {
-        "itinerary": str(response.content) + _length_notice(response),
+        "itinerary": fix_weekdays(str(response.content)) + _length_notice(response),
         "approval_request": ("Please review the generated draft itinerary. Approve it to create the final "
                              "polished plan, or provide feedback for revision."),
         "messages": [AIMessage(content="Draft itinerary created for human review.")],
@@ -586,10 +610,12 @@ Important:
 - Include weather-based travel advice.
 - Keep the response useful for real travel planning.
 - Incorporate the human feedback when a revision was requested.
+
+{_CONSISTENCY_RULES}
 """
     response = llm.invoke([SystemMessage(content=security.harden("You are a professional AI travel booking assistant.")),
                            HumanMessage(content=final_prompt)])
-    answer = str(response.content) + _length_notice(response)
+    answer = fix_weekdays(str(response.content)) + _length_notice(response)
     out = guardrail_providers.check_output(answer)          # output guardrail: mask/redact or replace an unsafe answer
     if not out.allowed:
         answer = out.message
