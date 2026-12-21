@@ -241,3 +241,6 @@ qa-junit.xml
 .venv312/
 .venv/
 az-run/
+
+# publishing drafts kept local
+docs/blog/
