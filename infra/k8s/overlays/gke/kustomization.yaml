@@ -1,10 +1,12 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
+namespace: travel-planner   # without this the policies land in `default`
 resources:
   - ../../base
   - ingress.yaml
   - podmonitoring.yaml
   - rbac.yaml
+  - metadata-egress.yaml   # GKE: default-deny blocks the metadata server (otel-collector crash loop)
 images:
   - name: REPLACE_ME_IMAGE
     newName: REGION-docker.pkg.dev/PROJECT_ID/travel-planner/app   # terraform output image_repo
