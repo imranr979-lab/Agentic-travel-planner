@@ -17,4 +17,4 @@ Full analysis: `docs/THREAT_MODEL.md` (STRIDE + OWASP LLM Top 10, with residual 
 
 API keys: `python -m auth new-key` prints a key once and its hash; store only the hash in `API_KEYS="name:role:sha256hex"`.
 OIDC needs the optional dependency: `docker build --build-arg WITH_OIDC=1 .`.
-Not certified: this is a design for a customer security review, not a SOC 2, HIPAA or FedRAMP attestation.
+Cloud-native AI guardrails (Amazon Bedrock Guardrails, Azure AI Content Safety, Google Cloud Model Armor): [Guardrails](Guardrails). Attestations such as SOC 2, HIPAA or FedRAMP are issued per organisation; this page documents the controls that support a customer security review.

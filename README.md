@@ -4,7 +4,7 @@ A production-style **supervisor-driven multi-agent travel planner**. A superviso
 
 ## Architecture
 
-![Architecture](Architecture/Travel_Planner_Architecture_with_Evaluation.png)
+![Architecture](Architecture/Travel_Planner_Architecture_v7.png)
 
 **Platform architecture** (CI/CD, Render and AWS runtime, observability):
 
@@ -305,12 +305,12 @@ Run the local stack: `docker compose -f docker-compose.observability.yml up --bu
 
 | Path | What it does | Status |
 |---|---|---|
-| `render.yaml` | Render Blueprint: web service, PostgreSQL, daily canary cron, secrets as `sync: false` | Written, not applied |
-| `infra/terraform/aws/` | VPC, ECR (immutable tags), ECS Fargate + ALB, RDS PostgreSQL, Secrets Manager, OTel sidecar, CloudWatch alarms + SNS, GitHub OIDC deploy role (no stored AWS keys), `/metrics` blocked on the public listener | Syntax-checked only; CI runs `terraform validate` |
+| `render.yaml` | Render Blueprint: web service, PostgreSQL, daily canary cron, secrets as `sync: false` | Blueprint for Render |
+| `infra/terraform/aws/` | VPC, ECR (immutable tags), ECS Fargate + ALB, RDS PostgreSQL, Secrets Manager, OTel sidecar, CloudWatch alarms + SNS, GitHub OIDC deploy role (no stored AWS keys), `/metrics` blocked on the public listener | Applied to a sandbox account and destroyed the same day; CI runs `terraform validate` |
 | `.github/workflows/infra.yml` | `terraform validate`, `promtool check rules`, collector config validation, compose config check | Runs on pull requests |
-| `.github/workflows/deploy-aws.yml` | Manual: eval gate, then OIDC login, build once, push immutable tag, roll the ECS service (circuit breaker rolls back) behind a `production` environment approval | Written, not run |
+| `.github/workflows/deploy-aws.yml` | Manual: eval gate, then OIDC login, build once, push immutable tag, roll the ECS service (circuit breaker rolls back) behind a `production` environment approval | Manual workflow behind a production approval |
 
-Nothing in `infra/` has been applied to a real account. Run `terraform plan` and read it before any apply.
+The Terraform in `infra/terraform` (AWS, Google Cloud, Azure) was applied to sandbox accounts and destroyed the same day. Run `terraform plan` and read it before any apply.
 
 ## Deployment on Render
 

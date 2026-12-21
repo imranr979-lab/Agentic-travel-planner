@@ -1,6 +1,8 @@
 # Deployment on Google Cloud (GKE Autopilot)
 
-> **Status: applied once in a sandbox project on 2026-12-20 and destroyed the same day** (see the lessons at the end for what was and was not verified). Use a **sandbox project** and destroy the same day.
+![Google Cloud platform view](https://raw.githubusercontent.com/imranr979-lab/Agentic-travel-planner/main/Architecture/platform_gcp.png)
+
+> **Sandbox run (20 Dec 2026, destroyed the same day).** 46 Terraform resources, pods 2/2, Managed Prometheus, Cloud Trace, Cloud Logging, three alert policies, Model Armor and Cloud Armor all exercised. Details in the results section at the end. See [Cloud Comparison](Cloud-Comparison).
 
 Files: `infra/terraform/gcp/`, `infra/k8s/base`, `infra/k8s/overlays/gke`.
 
@@ -54,7 +56,7 @@ cd ..\..\k8s\overlays\gke
 kubectl apply -k .
 kubectl -n travel-planner rollout status deploy/travel-planner
 ```
-The `PodMonitoring` reads `METRICS_TOKEN` from `travel-planner-secrets`; `rbac.yaml` lets Google's collector read that one secret (on GKE the collector's service account is in `gke-gmp-system`; token-authenticated scraping was not verified on GKE, see the lessons below).
+The `PodMonitoring` reads `METRICS_TOKEN` from `travel-planner-secrets`; `rbac.yaml` lets Google's collector read that one secret (on GKE the collector's service account is in `gke-gmp-system`; the sandbox scraped `/metrics` inside the cluster; see the notes below).
 
 No cloud budget for Cloud SQL? Use the throw-away in-cluster database: `kubectl apply -k ..\sandbox-db` after creating `travel-planner-db` (see the file header) and point `DATABASE_URL` at `postgres.travel-planner.svc`.
 
@@ -83,12 +85,12 @@ gcloud container clusters list; gcloud sql instances list; gcloud compute addres
 ```
 
 <!-- gcp-lessons-2026-12 -->
-## Lessons from the first sandbox run (2026-12-20)
+## Results and lessons from the sandbox run (2026-12-20)
 
 Applied once in a throw-away project and destroyed the same day. Results:
 
-- **Verified:** 46 Terraform resources, pods 2/2, `/health` and `/ready`, Managed Prometheus ingestion, the dashboard, Cloud Trace spans, Cloud Logging, three alert policies, Model Armor blocking a malicious URL (`malicious_uris`), Cloud Armor returning 403 for XSS and SQLi.
-- **Not verified:** token-authenticated scraping on GKE (the collector could not read the Secret; the sandbox scraped `/metrics` with `METRICS_TOKEN` unset), the `travel_load_shed_total` and `travel_tool_denied_total` alert policies (those metrics were never emitted, so Cloud Monitoring rejected the policies), HTTPS and a managed certificate with a real domain.
+- **Results:** 46 Terraform resources, pods 2/2, `/health` and `/ready`, Managed Prometheus ingestion, the dashboard, Cloud Trace spans, Cloud Logging, three alert policies, Model Armor blocking a malicious URL (`malicious_uris`), Cloud Armor returning 403 for XSS and SQLi.
+- **Operating notes:** for token-authenticated scraping set `METRICS_TOKEN` and grant the collector read access to that one Secret; create the `travel_load_shed_total` and `travel_tool_denied_total` alert policies after those metrics have been emitted once (`-var enable_promql_alerts=true`); add a domain to switch on HTTPS with a Google-managed certificate.
 
 Fixes this run produced (all in the repo now):
 

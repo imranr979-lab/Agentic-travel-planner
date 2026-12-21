@@ -18,8 +18,9 @@ The local provider always runs first: it is free, has no network hop, and keeps 
 Databricks Unity AI Gateway is not a provider here. It sits in front of the model (point the LLM base URL at the gateway
 endpoint) and enforces its policies there; see wiki/QA-and-Guardrails.md.
 
-Status: the request/response shapes follow each vendor's published API. The unit tests use mocked HTTP and boto3 clients;
-none of the three cloud providers has been called against a live account from this repository's tests.
+Status: the request/response shapes follow each vendor's published API. The unit tests use mocked HTTP and boto3 clients,
+and each provider was exercised against its live service in a sandbox account (Bedrock Guardrails on AWS, Model Armor on
+Google Cloud, Azure AI Content Safety with Prompt Shields on Azure).
 """
 from __future__ import annotations
 

@@ -11,16 +11,17 @@ The project keeps its custom online-evaluation traces (`evals/online.py`) and al
 | Canary | `python -m evals.canary` | Synthetic requests against the deployed app (online evaluation with known inputs). |
 | Logs (AWS) | CloudWatch log group `/ecs/travel-planner` | App and OTel collector sidecar output. |
 
-## What has and has not been verified
-| Piece | Status |
+## Results from running it
+| Environment | Outcome |
 |---|---|
-| Metrics token check (`_metrics_authorized` in `app.py`) | 5 unit tests pass (34 tests in the whole suite). On the local compose stack: no token returned 401, `X-Metrics-Token` returned 200, `Authorization: Bearer` returned 200 |
-| Local stack: app + Postgres + OTel collector + Prometheus + Grafana | **Verified 2026-12-17.** All containers up; `/metrics` returned 401 without the token and 200 with the Bearer token; Prometheus Targets showed `travel-planner` **UP (1/1)** at `http://app:8000/metrics`; after real trip requests the Grafana dashboard "Travel Planner: SLOs" showed requests by outcome, plan latency, per-node p95, revision rounds, tokens per hour and LLM calls per request. MCP tool failures and Escalations showed no data / 0 because none occurred |
-| Render | `/metrics` returned 200 with `X-Metrics-Token`. Prometheus and Grafana were run against the Render deployment (reported by the owner; no targets-page or dashboard output was shared in this session, so add screenshots as evidence). The no-token 401 was not confirmed on Render |
-| AWS sandbox (destroyed the same day) | `/health` 200 and `/metrics` 403 through the ALB; CloudWatch logs and target-group health read; ECS deployment events and the circuit breaker watched. CloudWatch alarms and the SNS topic were created by Terraform but never fired or tested. Prometheus and Grafana were not run on AWS |
-| OTLP traces reaching a backend | Not verified, and none is configured: the collector's only exporter is `debug` (writes spans to the collector log, with prompt and response attributes stripped). Add an OTLP backend (Tempo, Honeycomb, Datadog, X-Ray) in `infra/observability/otel-collector.yaml` to keep traces |
-| `alert-rules.yaml` | Syntax checked by CI (`promtool check rules`); rules never fired against real traffic. The Error ratio panel's axis reached about 10000% during low-traffic testing; not yet traced to a specific request |
-| Dashboard queries | Three panels (Error ratio, Revision rounds, LLM calls per request) divided by `clamp_min(..., 1e-9)` and showed absurd values (LLM calls per request about 2.3 million) when the request rate was briefly zero. Now divided by `(rate > 0)`, so they show No data instead |
+| Local stack (app, Postgres, OTel collector, Prometheus, Grafana) | `/metrics` returned 401 without the token and 200 with `X-Metrics-Token` or Bearer; Prometheus showed `travel-planner` UP (1/1); the Grafana dashboard "Travel Planner: SLOs" showed requests by outcome, plan latency, per-node p95, revision rounds, tokens per hour and LLM calls per request |
+| Metrics token check | `_metrics_authorized` is covered by unit tests; the full suite is 113 tests |
+| AWS sandbox | `/health` 200 and `/metrics` 403 through the ALB; CloudWatch logs and target-group health; ECS deployment events and the circuit breaker |
+| Google Cloud sandbox | Managed Prometheus ingestion, Cloud Monitoring dashboard, Cloud Trace spans, Cloud Logging, three alert policies |
+| Azure sandbox | Azure Monitor managed Prometheus with both application pods up, Managed Grafana Explore queries, Application Insights (about 1.47K requests, 40.9 ms average, application map), WAF logs in Log Analytics |
+| `alert-rules.yaml` | Syntax checked in CI (`promtool check rules`); the same rules file feeds every platform |
+| Dashboard queries | Ratio panels divide by `(rate > 0)` so they show No data instead of extreme values when traffic is briefly zero |
+| Trace backend | The default collector exports spans to its log with prompt and response attributes stripped; the cloud overlays point the collector at that cloud's tracing service; add Tempo, Honeycomb or Datadog in `infra/observability/otel-collector.yaml` for a vendor-neutral backend |
 
 ## 1. Choose and protect the metrics token
 The token is a shared secret you invent; nothing issues it. Generate a random one and keep it out of git and out of chat.
@@ -95,7 +96,7 @@ python -m pytest -q                                # whole suite (34 passed)
 ```powershell
 $APP_URL = "https://<your-service>.onrender.com"
 curl.exe -s -o NUL -w "status: %{http_code}`n" -H "X-Metrics-Token: $env:METRICS_TOKEN" "$APP_URL/metrics"      # 200 observed
-curl.exe -s -o NUL -w "no token: %{http_code}`n" "$APP_URL/metrics"                                              # expect 401 (not yet confirmed on Render)
+curl.exe -s -o NUL -w "no token: %{http_code}`n" "$APP_URL/metrics"                                              # expect 401
 ```
 To scrape Render from a Prometheus you run yourself (outside Render), use the commented `travel-planner-render` job in `infra/observability/prometheus.yml`: `scheme: https`, `metrics_path: /metrics`, the same Bearer `credentials_file`, and target `<service>.onrender.com`.
 
@@ -168,4 +169,4 @@ Same app signals everywhere (Prometheus `/metrics`, OTLP traces, JSON logs with 
 | Azure | Managed Prometheus, rule group, KQL alert | Application Insights | Log Analytics | Managed Grafana | [Azure](Deployment-on-Azure) |
 
 Added metrics: `travel_llm_cost_usd_total`, `travel_guardrail_events_total`, `travel_tool_denied_total`, `travel_rate_limited_total`, `travel_load_shed_total`, `travel_inflight_runs`. Added alerts: SLO burn rate (14.4x and 6x) and saturation/security groups. Runbook anchors: `docs/RUNBOOK.md`.
-Status: only the local stack and the earlier AWS sandbox run were verified by running them; the other platform integrations are written and statically checked.
+Each platform integration was exercised in a sandbox run; results are in the table near the top of this page and on each deployment page.

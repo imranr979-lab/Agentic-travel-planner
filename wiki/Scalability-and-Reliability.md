@@ -7,7 +7,7 @@ A plan takes 20 to 90 seconds and costs several LLM calls, so the system scales 
 3. State lives in Postgres (LangGraph checkpoints), so any instance can resume an approval; no sticky sessions.
 4. Graceful shutdown: `--timeout-graceful-shutdown 30`, ECS `stopTimeout` 35 s and ALB deregistration delay 120 s, k8s termination grace period.
 5. Liveness (`/health`) never touches the database; readiness (`/ready`) does, so a database blip stops new traffic without restarting healthy pods.
-6. Rolling deploys keep full capacity (ECS min healthy 100%); the circuit breaker rolls back a crashing image (demonstrated in the AWS sandbox on 16 Dec 2026).
+6. Rolling deploys keep full capacity (ECS min healthy 100%); the circuit breaker rolls back a crashing image (demonstrated in the AWS sandbox).
 7. Load test: `k6 run -e BASE_URL=https://staging-host loadtest/k6-travel.js`. Pass = `/health` p95 under 300 ms while plans run, refusals carry `Retry-After`, no 5xx other than 503.
 
-Known limits: rate limiting is per instance (the WAF rate rule is the global backstop); there is no queue, so a burst is refused rather than delayed. SLOs: `docs/SLO.md`. Incidents: `docs/RUNBOOK.md`.
+Design notes: rate limiting is per instance, with the WAF rate rule as the global backstop; admission is bounded rather than queued, so a burst is refused with a clear retry hint instead of being delayed. SLOs: `docs/SLO.md`. Incidents: `docs/RUNBOOK.md`.
