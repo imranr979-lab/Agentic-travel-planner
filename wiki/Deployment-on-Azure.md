@@ -1,6 +1,6 @@
 # Deployment on Azure (AKS)
 
-> **Status: written and statically checked only, never applied.** Provider argument names were checked against the provider documentation, not by `terraform validate`. Use a **sandbox subscription** and destroy the same day.
+> **Status: first sandbox run in progress.** See the last section for what was and was not verified. Use a **sandbox subscription** and destroy the same day.
 
 Files: `infra/terraform/azure/`, `infra/k8s/base`, `infra/k8s/overlays/aks`.
 
@@ -18,7 +18,7 @@ Files: `infra/terraform/azure/`, `infra/k8s/base`, `infra/k8s/overlays/aks`.
 ```powershell
 az login
 az account set --subscription YOUR_SANDBOX_SUBSCRIPTION_ID
-az provider register --namespace Microsoft.ContainerService, Microsoft.Monitor, Microsoft.Dashboard, Microsoft.AlertsManagement, Microsoft.DBforPostgreSQL
+foreach ($n in 'Microsoft.ContainerService','Microsoft.Monitor','Microsoft.Dashboard','Microsoft.AlertsManagement','Microsoft.DBforPostgreSQL','Microsoft.Network','Microsoft.CognitiveServices','Microsoft.OperationalInsights','Microsoft.Insights','Microsoft.Compute') { az provider register --namespace $n }
 cd infra\terraform\azure
 # terraform.tfvars (git-ignored): subscription_id, alert_email
 terraform init
@@ -40,7 +40,7 @@ docker push "$login/travel-planner:v1"
 az aks get-credentials -g (terraform output -raw resource_group) -n (terraform output -raw cluster_name) --overwrite-existing
 kubectl create namespace travel-planner
 function Read-Plain($p){ $s = Read-Host $p -AsSecureString; [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($s)) }
-$metrics = -join ((48..57)+(97..102) | Get-Random -Count 64 | ForEach-Object {[char]$_})
+$b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); $metrics = -join ($b | % { $_.ToString('x2') })
 $dbpw = terraform output -raw db_password; $dbhost = terraform output -raw database_host
 kubectl -n travel-planner create secret generic travel-planner-secrets `
   --from-literal=GROQ_API_KEY="$(Read-Plain 'GROQ_API_KEY')" `
@@ -75,3 +75,21 @@ kubectl delete -k infra\k8s\overlays\aks
 cd infra\terraform\azure; terraform destroy
 az group list -o table     # the node resource group MC_* disappears with the cluster
 ```
+
+<!-- azure-sandbox-2026-12 -->
+## Sandbox run with the WAF (free-trial subscription)
+
+> Written before the first apply: nothing below is verified until the "Results" list at the end is filled in after the run.
+
+- **Quota:** a free-trial subscription had 4 regional vCPUs (and 4 for the DSv5 family), so the sandbox runs exactly two `Standard_D2s_v6` nodes with no autoscaling headroom. Check yours first: `az vm list-usage --location eastus2 -o table`. The list is empty until `Microsoft.Compute` has registered. Register providers one at a time (`az provider register` takes a single `--namespace`).
+- **Variables** (`terraform.tfvars`, git-ignored): `subscription_id`, `alert_email`, `enable_waf = true`, `allowed_ip_cidr = "YOUR.PUBLIC.IP/32"`, `enable_content_safety = true`.
+- **Ingress through the WAF:** `kubectl apply -k az-run` after `python apply_azure_fixes.py render` (it reads `terraform output`). The gateway rules: custom rules block only (IP lock at priority 10, rate limit at 20) and the OWASP 3.2 managed rules run after them. A custom Allow rule would exempt traffic from the XSS/SQLi checks, which is the shadowing bug found on GCP; `tests/test_azure_waf.py` guards against it.
+- **Guardrail:** Azure AI Content Safety with Prompt Shields via the app identity (no key). The render step sets `GUARDRAIL_PROVIDER=local,azure` and the endpoint.
+- **PostgreSQL in the sandbox:** the first apply failed with `The value of the 'Version' should be in: []` for the Flexible Server in `eastus2` (this subscription was offered no versions there). `enable_managed_db = false` skips the server and uses `kubectl apply -k infra/k8s/overlays/sandbox-db`, so managed Postgres is not exercised on Azure in this run.
+- **VM size:** `Standard_D2s_v5` was refused in `eastus2` ("not allowed in your subscription"); the sandbox uses `Standard_D2s_v6`.
+- **Cost:** the gateway is roughly 0.45 USD per hour while it exists. Destroy the same day.
+- **Teardown order:** `kubectl delete -k az-run`, wait a minute so AGIC removes its listeners, then `terraform destroy`, then `az group list -o table` (the `MC_*` group goes with the cluster).
+- **Possible blockers on new subscriptions:** PostgreSQL Flexible Server may be restricted in a region (try another region or open a quota request), and Content Safety may need the Cognitive Services provider registered.
+
+### Results
+(to be filled in after the run)

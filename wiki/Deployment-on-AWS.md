@@ -41,7 +41,7 @@ function Set-AwsSecret($name) {
 }
 "GROQ_API_KEY","TAVILY_API_KEY","OPENWEATHER_API_KEY" | ForEach-Object { Set-AwsSecret $_ }
 # METRICS_TOKEN: generate a random 64-character value
-$t = -join ((48..57)+(97..102) | Get-Random -Count 64 | ForEach-Object {[char]$_})
+$b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); $t = -join ($b | % { $_.ToString('x2') })
 aws secretsmanager put-secret-value --secret-id travel-planner/METRICS_TOKEN --secret-string $t | Out-Null; Remove-Variable t
 ```
 DATABASE_URL is written by Terraform. Secrets shorter than the app expects (placeholder values) make provider calls fail with 401.

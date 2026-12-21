@@ -1,6 +1,6 @@
 # Travel Planner on Azure: AKS + ACR + PostgreSQL Flexible Server (private) + workload identity.
 # Observability is in observability.tf (Azure Monitor managed Prometheus, Managed Grafana, Application Insights).
-# STATUS: written and statically checked only (formatting, argument names against provider docs, references). Never applied.
+# STATUS: first sandbox run in progress (see wiki/Deployment-on-Azure.md for what was verified).
 # Use a sandbox subscription, run `terraform destroy` the same day, and keep terraform.tfvars / state out of git.
 
 terraform {
@@ -27,7 +27,12 @@ variable "github_repo" {
   description = "owner/repo allowed to push images through workload identity federation"
   default     = "imranr979-lab/Agentic-travel-planner"
 }
-variable "node_vm_size" { default = "Standard_D2s_v5" }
+variable "node_vm_size" { default = "Standard_D2s_v6" }
+variable "enable_managed_db" {
+  description = "Create the PostgreSQL Flexible Server. Set false where the region offers none to this subscription (the sandbox then uses the in-cluster database overlay)"
+  type        = bool
+  default     = true
+}
 
 provider "azurerm" {
   features {}
@@ -98,6 +103,7 @@ resource "random_password" "db" {
   special = false
 }
 resource "azurerm_postgresql_flexible_server" "db" {
+  count                         = var.enable_managed_db ? 1 : 0
   name                          = "${var.name}-${random_string.suffix.result}"
   resource_group_name           = azurerm_resource_group.rg.name
   location                      = azurerm_resource_group.rg.location
@@ -121,8 +127,9 @@ resource "azurerm_postgresql_flexible_server" "db" {
   }
 }
 resource "azurerm_postgresql_flexible_server_database" "travel" {
+  count     = var.enable_managed_db ? 1 : 0
   name      = "travel"
-  server_id = azurerm_postgresql_flexible_server.db.id
+  server_id = azurerm_postgresql_flexible_server.db[0].id
   charset   = "UTF8"
   collation = "en_US.utf8"
 }
@@ -143,9 +150,10 @@ resource "azurerm_kubernetes_cluster" "aks" {
     vm_size              = var.node_vm_size
     vnet_subnet_id       = azurerm_subnet.aks.id
     auto_scaling_enabled = true
-    min_count            = var.sandbox ? 1 : 2
-    max_count            = var.sandbox ? 3 : 6
-    zones                = var.sandbox ? null : ["1", "2", "3"]
+    # Free-trial quota is 4 regional vCPUs = two Standard_D2s_v6 nodes, so the sandbox cannot autoscale past 2.
+    min_count = 2
+    max_count = var.sandbox ? 2 : 6
+    zones     = var.sandbox ? null : ["1", "2", "3"]
   }
   identity {
     type = "SystemAssigned"
@@ -154,8 +162,18 @@ resource "azurerm_kubernetes_cluster" "aks" {
     network_plugin = "azure"
     network_policy = "azure"
   }
-  web_app_routing {
-    dns_zone_ids = []
+  # Ingress: either the application routing add-on (nginx) or, with enable_waf, Application Gateway + WAF through AGIC.
+  dynamic "web_app_routing" {
+    for_each = var.enable_waf ? [] : [1]
+    content {
+      dns_zone_ids = []
+    }
+  }
+  dynamic "ingress_application_gateway" {
+    for_each = var.enable_waf ? [1] : []
+    content {
+      gateway_id = azurerm_application_gateway.waf[0].id
+    }
   }
   oms_agent {
     log_analytics_workspace_id      = azurerm_log_analytics_workspace.law.id
@@ -214,8 +232,8 @@ output "acr_login_server" { value = azurerm_container_registry.acr.login_server 
 output "app_identity_client_id" { value = azurerm_user_assigned_identity.app.client_id }
 output "ci_identity_client_id" { value = azurerm_user_assigned_identity.ci.client_id }
 output "tenant_id" { value = data.azurerm_client_config.me.tenant_id }
-output "database_host" { value = azurerm_postgresql_flexible_server.db.fqdn }
-output "database_url_hint" { value = "postgresql://travel:<password>@${azurerm_postgresql_flexible_server.db.fqdn}:5432/travel?sslmode=require   (password: terraform output -raw db_password)" }
+output "database_host" { value = var.enable_managed_db ? azurerm_postgresql_flexible_server.db[0].fqdn : null }
+output "database_url_hint" { value = var.enable_managed_db ? "postgresql://travel:<password>@${azurerm_postgresql_flexible_server.db[0].fqdn}:5432/travel?sslmode=require   (password: terraform output -raw db_password)" : null }
 output "db_password" {
   value     = random_password.db.result
   sensitive = true

@@ -139,10 +139,10 @@ resource "azurerm_monitor_scheduled_query_rules_alert_v2" "security" {
 
 # ---------------------------------------------------------------- Managed Grafana (reads the Azure Monitor workspace automatically)
 resource "azurerm_dashboard_grafana" "grafana" {
-  name                              = "graf-${var.name}-${random_string.suffix.result}"
+  name                              = "gf-${var.name}-${random_string.suffix.result}"
   resource_group_name               = azurerm_resource_group.rg.name
   location                          = azurerm_resource_group.rg.location
-  grafana_major_version             = 11
+  grafana_major_version             = 12
   api_key_enabled                   = false
   deterministic_outbound_ip_enabled = false
   public_network_access_enabled     = true
