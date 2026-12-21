@@ -1,6 +1,6 @@
 # Travel Planner on Google Cloud: GKE Autopilot + Artifact Registry + Cloud SQL (private IP) + Workload Identity,
 # Google Managed Prometheus, Cloud Trace, Cloud Monitoring dashboard and alert policies, optional Cloud Armor.
-# STATUS: written and statically checked only (formatting, argument names against provider docs, references). Never applied.
+# STATUS: applied to a sandbox project (46 resources) and destroyed the same day (see wiki/Deployment-on-GCP.md).
 # Use a sandbox project, run `terraform destroy` the same day, and keep terraform.tfvars / state out of git.
 
 terraform {

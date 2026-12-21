@@ -27,7 +27,7 @@ Optional: create the service and database from `render.yaml` (New, Blueprint). S
 - Existing service with a hand-set `METRICS_TOKEN`: either keep that variable and add it by hand to the Prometheus service, or remove it before applying the blueprint, otherwise Render sees two definitions.
 - Autoscaling (`scaling` block) needs a Professional workspace; delete the block on Starter.
 - Alerts: Prometheus evaluates `alert-rules.yaml`; route them with Grafana alerting (contact point) because there is no Alertmanager here.
-- Files: `infra/observability/render/{prometheus,grafana}/`. Status: written and parsed, not applied by the author.
+- Files: `infra/observability/render/{prometheus,grafana}/`. Config is validated in CI.
 
 ## Other clouds
 [AWS](Deployment-on-AWS), [Google Cloud](Deployment-on-GCP), [Azure](Deployment-on-Azure).

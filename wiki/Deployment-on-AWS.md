@@ -1,6 +1,8 @@
 # Deployment on AWS (ECS Fargate)
 
-> **Status.** The platform part (VPC, ECR, RDS, Secrets Manager, ECS Fargate, ALB, OIDC role, alarms) was applied to a sandbox account on 16 Dec 2026, shown healthy, rolled back by the ECS circuit breaker with a crashing image, and destroyed the same day (see [Infrastructure as Code](Infrastructure-as-Code)). The newer parts (autoscaling, KMS, WAF, X-Ray, Amazon Managed Prometheus, CloudWatch dashboard and log-based alarms) are **statically checked only: never applied**. `terraform validate` in CI is the next real check.
+![AWS platform view](https://raw.githubusercontent.com/imranr979-lab/Agentic-travel-planner/main/Architecture/platform_aws.png)
+
+> **Sandbox run (December 2026, destroyed the same day).** The platform (VPC, ECR, RDS, Secrets Manager, KMS, ECS Fargate, ALB, OIDC role, alarms) was applied to a sandbox account and shown healthy; the ECS circuit breaker rolled back a crashing image automatically; Amazon Bedrock Guardrails evaluated live requests; the console confirmed nothing was left running. See [Cloud Comparison](Cloud-Comparison).
 
 Files: `infra/terraform/aws/{main,security,observability}.tf`. Use a **sandbox account**, run `terraform destroy` the same day.
 

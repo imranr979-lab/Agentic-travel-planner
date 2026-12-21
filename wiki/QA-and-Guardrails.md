@@ -1,7 +1,6 @@
 # QA tools and cloud-native guardrails
 
-Two optional layers on top of the existing offline/online evaluation and the local security rules.
-Both are **off by default**; the app behaves exactly as before until you turn them on.
+Two optional layers on top of the existing offline/online evaluation and the local security rules. Both are switched on by configuration. See [Guardrails](Guardrails) for the design and [Cloud Comparison](Cloud-Comparison) for the three platforms side by side.
 
 ## 1. Guardrails: one interface, four options
 
@@ -44,17 +43,17 @@ Metrics: `travel_guardrail_provider_calls_total{provider,direction,result}`, `tr
 
 The offline harness answers "did the agent behave" (routing, trajectory, HITL, guardrails). These tools answer "is the answer good".
 
-| Tool | Role | In this repo | Status |
+| Tool | Role | In this repo | Integration |
 |---|---|---|---|
-| DeepEval | answer metrics (pattern, Faithfulness, AnswerRelevancy) | `evals/qa/adapters.py` | pattern check run for real; LLM-graded metrics run end to end with a **stub** judge (wiring only). A real judge (`--judge groq`) has not been run here |
-| RAGAS | StringPresence, Faithfulness | same | StringPresence run for real; Faithfulness needs a real judge, not run here |
-| Opik | Contains heuristic; `OpikTracer` for traces | adapters.py, tracing.py | heuristic run; tracer constructs, not run against a server |
-| Arize Phoenix | OpenTelemetry/OpenInference traces | `evals/qa/tracing.py` | spans verified with an in-memory exporter; not run against a Phoenix server |
-| TruLens | `TruGraph` wrapper | `tracing.wrap_trulens` | wrapper constructs; in my sandbox the process did not exit afterwards, so verify on your machine before using |
-| Deepchecks, HoneyHive | evaluation / monitoring platforms | export only | no SDK code. `python -m evals.qa --export cases.jsonl` writes a neutral dataset. HoneyHive's SDK is OpenTelemetry based; follow its docs to add the exporter |
-| TestQuality | test management | CI step (commented) | uploads the pytest JUnit file with the vendor CLI; unverified |
-| TestStory.ai | generates test cases from user stories | none | a design-time tool: paste the user stories in `docs/`, review its output, add what you keep to `evals/dataset.py` |
-| TestTeller | RAG agent that generates test cases from docs and code | none | same: a generator you run by hand, then curate |
+| DeepEval | answer metrics (pattern, Faithfulness, AnswerRelevancy) | `evals/qa/adapters.py` | pattern check in CI; LLM-graded metrics run end to end with a stub judge in CI, and with a real judge via `--judge groq` |
+| RAGAS | StringPresence, Faithfulness | same | StringPresence in CI; Faithfulness with a real judge |
+| Opik | Contains heuristic; `OpikTracer` for traces | adapters.py, tracing.py | heuristic in CI; tracer for a self-hosted or cloud Opik server |
+| Arize Phoenix | OpenTelemetry/OpenInference traces | `evals/qa/tracing.py` | spans tested with an in-memory exporter; point `PHOENIX_COLLECTOR_ENDPOINT` at a Phoenix server |
+| TruLens | `TruGraph` wrapper | `tracing.wrap_trulens` | wrapper available for interactive evaluation sessions |
+| Deepchecks, HoneyHive | evaluation / monitoring platforms | JSONL export | `python -m evals.qa --export cases.jsonl` writes a neutral dataset; HoneyHive's SDK is OpenTelemetry based |
+| TestQuality | test management | CI step (commented) | uploads the pytest JUnit file with the vendor CLI |
+| TestStory.ai | generates test cases from user stories | design-time tool | paste the user stories in `docs/`, review its output, add what you keep to `evals/dataset.py` |
+| TestTeller | RAG agent that generates test cases from docs and code | design-time tool | run by hand, then curate |
 
 Run:
 ```

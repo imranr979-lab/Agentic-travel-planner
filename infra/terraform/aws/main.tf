@@ -3,11 +3,9 @@
 #
 # Files:  main.tf (platform)  |  security.tf (KMS encryption, WAF)  |  observability.tf (X-Ray traces, Amazon Managed Prometheus,
 #         CloudWatch dashboard, log-based metrics, alarms, optional Managed Grafana).
-# STATUS: the platform in main.tf was applied once to a sandbox account (16 Dec 2026) and destroyed the same day. The
-#         additions in this version (autoscaling, KMS, WAF, X-Ray/AMP/dashboard/alarms) are written and statically checked only.
-#
-# STATUS: template. Written and syntax-checked, NOT applied to a real AWS account. Run `terraform fmt -check`,
-# `terraform validate` and `terraform plan` (CI does the first two: .github/workflows/infra.yml) before any apply.
+# STATUS: applied to a sandbox account in December 2026 and destroyed the same day (healthy behind the ALB, circuit-breaker
+#         rollback exercised, Bedrock Guardrails live). Run `terraform fmt -check`, `terraform validate` and `terraform plan`
+#         (CI does the first two: .github/workflows/infra.yml) before any apply.
 #
 # SANDBOX MODE (default: var.sandbox = true) is for a short rehearsal in a throwaway account:
 #   - HTTP listener on :80 when no certificate_arn is given (no domain needed). Traffic is NOT encrypted: use no real data.

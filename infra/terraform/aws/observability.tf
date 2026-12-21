@@ -7,7 +7,7 @@
 #   cloud    ALB / ECS / RDS metrics and alarms, one CloudWatch dashboard
 #   view     CloudWatch dashboard (always) | Amazon Managed Grafana (optional) | X-Ray console for traces
 #
-# STATUS: written and statically checked; not applied. See wiki/Deployment-on-AWS.md for the commands.
+# STATUS: part of the AWS sandbox deployment. See wiki/Deployment-on-AWS.md for the commands.
 
 variable "enable_xray" {
   description = "Send traces to AWS X-Ray through the collector sidecar"

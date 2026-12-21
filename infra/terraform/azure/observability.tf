@@ -6,7 +6,7 @@
 #   logs     container stdout (JSON) -> Container Insights -> Log Analytics; KQL queries and a log alert for security events
 #   view     Azure Managed Grafana (Prometheus data source is wired automatically) | Application Insights | Log Analytics
 #
-# STATUS: written and statically checked; not applied.
+# STATUS: applied in the Azure sandbox run (managed Prometheus, Managed Grafana, Application Insights, Log Analytics).
 
 resource "azurerm_log_analytics_workspace" "law" {
   name                = "log-${var.name}"

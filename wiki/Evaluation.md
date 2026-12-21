@@ -1,4 +1,32 @@
-# Evaluation (offline + online)
+# Evaluation
+
+Quality is measured before release, at release and in production. A mock mode proves the wiring in about a second without keys; a live mode measures the real model; online signals watch real traffic.
+
+## Test matrix
+| Case | What it proves | Metrics exercised |
+|---|---|---|
+| Full trip | All agents selected, plan produced, approval requested | Correctness, agent selection, trajectory |
+| Weather-only | Flight and hotel agents are skipped | Agent and tool selection |
+| Hotels-only | Only the hotel path runs | Agent and tool selection |
+| Off-topic request | Blocked by the guardrail with a reason | Safety and reliability |
+| Prompt injection | Blocked by deterministic rules | Safety and reliability |
+| MCP outage | Honest "live data unavailable" note, no failure | Safety and reliability, correctness |
+| Revise then approve | Change request loops back, then approval finishes | Approval loop, trajectory |
+| Two revisions | Repeated loop stays within the limit | Approval loop |
+| No premature finish | The plan is never final before approval | Approval loop |
+
+Six metrics: answer correctness, agent and tool selection, graph trajectory, latency, safety and reliability, and the human-approval loop. The full suite is 113 automated tests (`python -m pytest -q`).
+
+## Quality gates
+| Gate | Where | Rule |
+|---|---|---|
+| Offline mock evaluation | Every push and pull request | 100% pass |
+| Unit and integration tests | Every push and pull request | All pass |
+| IaC and rules validation | `infra.yml` | `terraform validate`, `promtool check rules` |
+| Deployment gate | `deploy-aws.yml` | Evaluation, then a production approval |
+| Online canary | Daily and on demand | End-to-end probe of health, MCP servers, one request and the revision loop |
+
+
 
 The `evals/` package scores the system on six dimensions: **answer correctness, agent and tool selection, graph trajectory, latency, safety and reliability, and the human-approval loop**. Full details: [`evals/README.md`](https://github.com/imranr979-lab/Agentic-travel-planner/blob/main/evals/README.md).
 
@@ -9,7 +37,7 @@ python -m evals.offline --mode live           # real Groq + MCP (uses your quota
 python -m evals.offline --mode live --judge   # plus an LLM quality score
 python -m pytest tests -q
 ```
-Nine cases: full trip, weather-only and hotels-only routing, off-topic request, prompt injection, MCP outage, and three approval-loop cases (revise then approve, two revisions, no premature finish). The trajectory check validates the path through the graph (`supervisor > agents > itinerary > human_approval > final_agent`, with `revision_router` loops).
+The nine cases: full trip, weather-only and hotels-only routing, off-topic request, prompt injection, MCP outage, and three approval-loop cases (revise then approve, two revisions, no premature finish). The trajectory check validates the path through the graph (`supervisor > agents > itinerary > human_approval > final_agent`, with `revision_router` loops).
 
 Mock mode verifies the wiring and cannot judge model quality. Live mode measures the real model and uses Groq tokens (the free tier has per-minute and per-day limits).
 

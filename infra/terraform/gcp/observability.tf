@@ -1,6 +1,6 @@
 # GCP observability: Managed Prometheus (enabled on the cluster) + Cloud Trace (collector sidecar) + Cloud Logging JSON +
 # Cloud Monitoring dashboard, uptime check and alert policies (PromQL). Mirrors infra/observability/alert-rules.yaml.
-# STATUS: written and statically checked only.
+# STATUS: applied in the GCP sandbox run (Managed Prometheus, Cloud Trace, Cloud Logging, dashboard, alert policies).
 
 variable "app_domain" {
   description = "Public hostname served by the Ingress, used by the uptime check. Empty disables it"

@@ -1,6 +1,6 @@
 # Travel Planner on Azure: AKS + ACR + PostgreSQL Flexible Server (private) + workload identity.
 # Observability is in observability.tf (Azure Monitor managed Prometheus, Managed Grafana, Application Insights).
-# STATUS: first sandbox run in progress (see wiki/Deployment-on-Azure.md for what was verified).
+# STATUS: applied to a sandbox subscription and destroyed the same day (see wiki/Deployment-on-Azure.md for the results).
 # Use a sandbox subscription, run `terraform destroy` the same day, and keep terraform.tfvars / state out of git.
 
 terraform {

@@ -1,5 +1,7 @@
 # MCP Tools
 
+![MCP architecture](https://raw.githubusercontent.com/imranr979-lab/Agentic-travel-planner/main/Architecture/MCP_Architecture.png)
+
 MCP (Model Context Protocol) servers expose tools to the agents through `langchain-mcp-adapters` (`mcp_client.py`). The client is lazy and only connects to servers whose keys are configured. Each tool call has a timeout and retries, and failures raise `MCPToolError`, which the agents handle gracefully.
 
 | Server | Transport | Used by | Needs |
